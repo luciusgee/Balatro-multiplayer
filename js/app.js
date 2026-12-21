@@ -37,6 +37,8 @@
     seenPlays: 0, seenRound: 0, shownReveal: 0, pick: null,
   };
 
+  if (Net.isLocal) { window.__S = S; window.__act = (pid, msg) => hostHandle(pid, msg); } // test hook, local test mode only
+
   function act(msg) {
     if (S.mode === 'host') hostHandle(S.myId, msg);
     else if (S.conn) S.conn.send({ t: 'act', msg });
@@ -387,9 +389,11 @@
         <div class="cm"><span class="chips">${hv.chips}</span><b>×</b><span class="mult">${hv.mult}</span></div>`;
     }
     const done = me.handsLeft <= 0;
+    const names = (ids) => ids.map((id) => esc((v.players.find((p) => p.id === id) || {}).name || '')).join(' vs ');
     app.innerHTML = `
-      ${header(v, `Round ${v.round} <small>- first to ${v.settings.target}</small>`)}
+      ${header(v, v.sudden ? 'Sudden death' : `Round ${v.round} <small>- first to ${v.settings.target}</small>`)}
       ${scoreboardHTML(v)}
+      ${v.sudden ? `<div class="sudden">${me.out ? `${names(v.sudden).replace(/ vs /g, ' and ')} are tied. You're watching this round.` : 'Tied on points. Win this round to win the game.'}</div>`: ''}
       <div class="stats">
         <div class="stat"><span>Round score</span><b>${fmt(me.roundScore)}</b></div>
         <div class="stat"><span>Hands</span><b class="blue-t">${me.handsLeft}</b></div>
@@ -399,7 +403,8 @@
       <div class="jokers">${me.jokers.length ? me.jokers.map((j, i) => jokerHTML(j, '', i)).join('') : '<div class="nojk">No jokers</div>'}
         <div class="jcount">${me.jokers.length}/${Game.MAX_JOKERS}</div></div>
       <div class="playedrow">${me.plays.map((p, i) => `<div class="mini">Hand ${i + 1}: <b>${R.HAND_BY_ID[p.result.hand].name}</b> ${fmt(p.result.total)}</div>`).join('')}</div>
-      <div class="preview">${done ? `<div class="pv-name">Round total ${fmt(me.roundScore)}</div><div class="dim">Waiting for other players</div>` : preview}</div>
+      <div class="preview">${me.out ? '<div class="pv-name">Watching</div><div class="dim">Results show when they finish</div>'
+        : done ? `<div class="pv-name">Round total ${fmt(me.roundScore)}</div><div class="dim">Waiting for other players</div>` : preview}</div>
       ${done ? '' : `
       <div class="bottom">
       <div class="hand" style="--n:${hand.length}">${hand.map((c) => cardHTML(c, S.selected.includes(c.id) ? 'sel' : '')).join('')}</div>
@@ -434,7 +439,11 @@
     app.innerHTML = `
       ${header(v, `Round ${rv.round} results`)}
       ${scoreboardHTML(v)}
-      <div class="winline">${winners.has(v.you) ? 'You win the round' : `${esc(names.join(' & '))} win${names.length > 1 ? '' : 's'} the round`}</div>
+      <div class="winline">${rv.suddenNext
+        ? (rv.sudden ? 'Still tied. Sudden death again' : 'Tied on points. Sudden death')
+        : winners.has(v.you) ? (v.winners.length ? 'You win the game' : 'You win the round')
+        : `${esc(names.join(' & '))} win${names.length > 1 ? '' : 's'} the ${v.winners.length ? 'game' : 'round'}`}</div>
+      ${rv.suddenNext ? `<p class="tag">${rv.suddenNext.map((id) => esc((v.players.find((p) => p.id === id) || {}).name)).join(' vs ')}. One more round, no rewards. Everyone else watches.</p>` : ''}
       <div class="results">${rv.results.map((r, i) => `
         <div class="res ${winners.has(r.id) ? 'win' : ''}">
           <div class="rh"><span class="rank">#${i + 1}</span><b>${esc(r.name)}</b><span class="rs">${fmt(r.score)}</span></div>
@@ -445,7 +454,7 @@
           ${r.jokers.length ? `<div class="rj">${jokerIcons(r.jokers)}</div>` : ''}
         </div>`).join('')}</div>
       <div class="actions single">
-        ${v.me.ready ? '<div class="tag">Waiting for other players</div>' : `<button class="btn orange" data-act="cont">${v.winners.length ? 'Continue' : 'Next'}</button>`}
+        ${v.me.ready ? '<div class="tag">Waiting for other players</div>' : `<button class="btn orange" data-act="cont">${v.winners.length ? 'Continue' : rv.suddenNext ? 'Start sudden death' : 'Next'}</button>`}
         ${hostDropButton(v)}
       </div>`;
     bind({ cont() { act({ t: 'continue' }); }, drop: dropOffline });
@@ -698,7 +707,8 @@
       ['Winning', `<p>Everyone plays at the same time, from the same shuffled deck.</p>
         <p>When all hands are played, scores are revealed. Highest total wins the round and gets a point. A tie gives everyone tied a point.</p>
         <p>After each round everyone picks one reward: a joker, or a level up that makes a poker hand score more.</p>
-        <p>First to <b>${set.target}</b> point${set.target > 1 ? 's' : ''} wins.</p>`],
+        <p>First to <b>${set.target}</b> point${set.target > 1 ? 's' : ''} wins.</p>
+        <p>If two or more players reach it on the same points, they play sudden death: one more round between just them, repeated until one wins.</p>`],
       ['Staying connected', `<p>The host's phone runs the game. Host: keep the game open and the screen on.</p>
         <p>If your phone drops out, open the game again. It reconnects to your seat on its own. If not, join with the same code and name.</p>`],
     ];

@@ -14,12 +14,13 @@
       opts = opts || {};
       this.rnd = opts.rnd || Math.random;
       this.phase = 'lobby';
-      this.settings = { target: 3, hands: 2, discards: 3 };
+      this.settings = { target: 3, hands: 1, discards: 3 };
       this.round = 0;
       this.players = [];
       this.hostId = null;
       this.reveal = null;
       this.winners = [];
+      this.sudden = null; // player ids in sudden death, or null
       this.nextId = 1;
     }
 
@@ -100,6 +101,7 @@
         case 'dropOffline':
           if (!isHost) return 'Only the host can remove players';
           this.players = this.players.filter((x) => x.connected || x.id === this.hostId);
+          if (this.sudden) this.sudden = this.sudden.filter((sid) => this.player(sid));
           this.maybeAdvance();
           return null;
         case 'again':
@@ -108,6 +110,7 @@
           this.round = 0;
           this.reveal = null;
           this.winners = [];
+          this.sudden = null;
           for (const q of this.players) Object.assign(q, { points: 0, jokers: [], levels: {}, handCounts: {}, hand: [], plays: [], offers: null });
           return null;
         default: return 'Unknown action';
@@ -117,6 +120,7 @@
     startGame() {
       this.round = 0;
       this.winners = [];
+      this.sudden = null;
       for (const p of this.players) Object.assign(p, { points: 0, jokers: [], levels: {}, handCounts: {} });
       this.startRound();
     }
@@ -131,8 +135,9 @@
       for (const p of this.players) {
         p.deck = shared.map((c) => ({ ...c }));
         p.hand = [];
-        this.draw(p);
-        p.handsLeft = this.settings.hands;
+        p.out = !!this.sudden && !this.sudden.includes(p.id); // watching sudden death
+        if (!p.out) this.draw(p);
+        p.handsLeft = p.out ? 0 : this.settings.hands;
         p.discardsLeft = this.settings.discards;
         p.roundScore = 0;
         p.plays = [];
@@ -205,31 +210,51 @@
     maybeAdvance() {
       const active = this.players.filter((p) => p.connected);
       if (!active.length) return;
+      // Sudden death with only one player left (others removed): they win.
+      if (this.sudden && this.sudden.length === 1 && this.phase !== 'over' && !this.winners.length) {
+        this.winners = [this.sudden[0]];
+        if (this.phase === 'play' || this.phase === 'draft') this.phase = 'over';
+        return;
+      }
       if (this.phase === 'play' && this.players.every((p) => p.handsLeft <= 0)) this.endRound();
       else if (this.phase === 'reveal' && active.every((p) => p.ready)) this.afterReveal();
       else if (this.phase === 'draft' && active.every((p) => p.picked)) this.startRound();
     }
 
     endRound() {
-      const best = Math.max(...this.players.map((p) => p.roundScore));
-      const winners = this.players.filter((p) => p.roundScore === best).map((p) => p.id);
-      for (const id of winners) this.player(id).points++;
+      const wasSudden = !!this.sudden;
+      const playing = this.players.filter((p) => !p.out);
+      const best = Math.max(...playing.map((p) => p.roundScore));
+      const winners = playing.filter((p) => p.roundScore === best).map((p) => p.id);
+      if (wasSudden) {
+        // Sudden death: one winner ends the game, a tie goes again.
+        if (winners.length === 1) { this.player(winners[0]).points++; this.winners = winners; this.sudden = null; }
+        else this.sudden = winners;
+      } else {
+        for (const id of winners) this.player(id).points++;
+        const top = Math.max(...this.players.map((p) => p.points));
+        const leaders = this.players.filter((p) => p.points === top).map((p) => p.id);
+        if (top >= this.settings.target) {
+          if (leaders.length === 1) this.winners = leaders;
+          else this.sudden = leaders;
+        }
+      }
       this.reveal = {
         round: this.round,
         winners,
-        results: this.players
+        sudden: wasSudden,
+        suddenNext: this.sudden ? this.sudden.slice() : null,
+        results: playing
           .map((p) => ({ id: p.id, name: p.name, score: p.roundScore, plays: p.plays, jokers: p.jokers.slice() }))
           .sort((a, b) => b.score - a.score),
       };
       this.phase = 'reveal';
       for (const p of this.players) p.ready = !p.connected;
-      const top = Math.max(...this.players.map((p) => p.points));
-      const leaders = this.players.filter((p) => p.points === top);
-      if (top >= this.settings.target && leaders.length === 1) this.winners = [leaders[0].id];
     }
 
     afterReveal() {
       if (this.winners.length) { this.phase = 'over'; return; }
+      if (this.sudden) { this.startRound(); return; } // no rewards in sudden death
       this.phase = 'draft';
       for (const p of this.players) {
         p.offers = R.makeOffers(3, p.jokers, this.rnd);
@@ -240,7 +265,11 @@
 
     status(p) {
       if (!p.connected) return 'offline';
-      if (this.phase === 'play') return p.handsLeft > 0 ? `playing ${this.settings.hands - p.handsLeft}/${this.settings.hands}` : 'done';
+      if (this.phase === 'play') {
+        if (p.out) return 'watching';
+        if (p.handsLeft <= 0) return 'done';
+        return this.settings.hands > 1 ? `played ${this.settings.hands - p.handsLeft}/${this.settings.hands}` : 'playing';
+      }
       if (this.phase === 'reveal') return p.ready ? 'ready' : 'watching';
       if (this.phase === 'draft') return p.picked ? 'ready' : 'picking';
       return '';
@@ -262,10 +291,11 @@
           hand: me.hand, handsLeft: me.handsLeft, discardsLeft: me.discardsLeft,
           roundScore: me.roundScore, plays: me.plays, levels: me.levels,
           handCounts: me.handCounts, jokers: me.jokers, offers: me.offers,
-          picked: me.picked, ready: me.ready, deckCount: me.deck ? me.deck.length : 0,
+          picked: me.picked, ready: me.ready, deckCount: me.deck ? me.deck.length : 0, out: !!me.out,
         },
         reveal: this.phase === 'reveal' || this.phase === 'over' ? this.reveal : null,
         winners: this.winners,
+        sudden: this.sudden,
       };
     }
   }

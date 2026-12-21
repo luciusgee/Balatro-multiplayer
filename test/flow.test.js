@@ -34,14 +34,14 @@ assert.equal(g.phase, 'draft');
 assert.equal(g.player(A).offers.length, 3);
 g.act(A, { t: 'pick', index: -1 }); g.act(B, { t: 'pick', index: -1 });
 
-// --- both reach target on a tie: no winner, game continues
+// --- both reach target on a tie: sudden death
 rigHand(g, A, [{ r: 14, s: 'S' }]); rigHand(g, B, [{ r: 14, s: 'H' }]);
 g.act(A, { t: 'play', ids: [900] }); g.act(B, { t: 'play', ids: [900] });
 assert.equal(g.winners.length, 0);
 g.act(A, { t: 'continue' }); g.act(B, { t: 'continue' });
-assert.equal(g.phase, 'draft');
-g.act(A, { t: 'pick', index: -1 }); g.act(B, { t: 'pick', index: -1 });
-// A wins outright -> game over
+assert.equal(g.phase, 'play');
+assert.deepEqual(g.sudden.sort(), [A, B].sort());
+// A wins sudden death -> game over
 rigHand(g, A, [{ r: 14, s: 'S' }, { r: 14, s: 'H' }]); rigHand(g, B, [{ r: 2, s: 'H' }]);
 g.act(A, { t: 'play', ids: [900, 901] }); g.act(B, { t: 'play', ids: [900] });
 assert.deepEqual(g.winners, [A]);
@@ -126,3 +126,91 @@ for (let i = 0; i < 200; i++) {
 const g2 = Game.restore(JSON.parse(JSON.stringify(g)));
 assert.equal(g2.players.length, 2);
 console.log('flow: all pass');
+
+// --- sudden death
+{
+  const g = new Game({ rnd });
+  const a = g.join('A').id, b = g.join('B').id, c = g.join('C').id;
+  g.act(a, { t: 'settings', settings: { target: 1, hands: 1, discards: 3 } });
+  g.act(a, { t: 'start' });
+  const rig = (id, cards) => { g.player(id).hand = cards.map((x, i) => ({ id: 900 + i, ...x })); };
+  const go = (id) => assert.equal(g.act(id, { t: 'play', ids: [900] }), null);
+  const contAll = () => { for (const id of [a, b, c]) g.act(id, { t: 'continue' }); };
+  // A and B tie on the winning score
+  rig(a, [{ r: 14, s: 'S' }]); rig(b, [{ r: 14, s: 'H' }]); rig(c, [{ r: 2, s: 'H' }]);
+  go(a); go(b); go(c);
+  assert.deepEqual(g.sudden.sort(), [a, b].sort());
+  assert.equal(g.winners.length, 0);
+  assert.deepEqual(g.reveal.suddenNext.sort(), [a, b].sort());
+  contAll();
+  assert.equal(g.phase, 'play', 'no rewards before sudden death');
+  assert.equal(g.player(c).out, true);
+  assert.equal(g.player(c).handsLeft, 0);
+  assert.equal(g.viewFor(c).players.find((p) => p.id === c).status, 'watching');
+  assert.ok(g.act(c, { t: 'play', ids: [1] }), 'watcher cannot play');
+  // sudden death tie again
+  rig(a, [{ r: 10, s: 'S' }]); rig(b, [{ r: 10, s: 'H' }]);
+  go(a); go(b);
+  assert.equal(g.phase, 'reveal');
+  assert.equal(g.reveal.results.length, 2, 'only sudden death players shown');
+  assert.equal(g.reveal.sudden, true);
+  assert.deepEqual(g.sudden.sort(), [a, b].sort());
+  contAll();
+  // B wins sudden death
+  rig(a, [{ r: 3, s: 'S' }]); rig(b, [{ r: 13, s: 'H' }]);
+  go(a); go(b);
+  assert.deepEqual(g.winners, [b]);
+  assert.equal(g.sudden, null);
+  assert.equal(g.player(b).points, 2);
+  contAll();
+  assert.equal(g.phase, 'over');
+  // restart clears it all
+  g.act(a, { t: 'again' });
+  g.act(a, { t: 'start' });
+  assert.equal(g.player(c).out, false);
+  assert.equal(g.player(c).hand.length, 8);
+}
+// --- sudden death player removed: the other one wins
+{
+  const g = new Game({ rnd });
+  const a = g.join('A').id, b = g.join('B').id;
+  g.act(a, { t: 'settings', settings: { target: 1, hands: 1, discards: 3 } });
+  g.act(a, { t: 'start' });
+  g.player(a).hand = [{ id: 900, r: 14, s: 'S' }]; g.player(b).hand = [{ id: 900, r: 14, s: 'H' }];
+  g.act(a, { t: 'play', ids: [900] }); g.act(b, { t: 'play', ids: [900] });
+  g.act(a, { t: 'continue' }); g.act(b, { t: 'continue' });
+  assert.equal(g.phase, 'play');
+  g.setConnected(b, false);
+  assert.equal(g.phase, 'play', 'just offline: wait for them');
+  g.act(a, { t: 'dropOffline' });
+  assert.deepEqual(g.winners, [a]);
+  assert.equal(g.phase, 'over');
+}
+// --- three-way tie for the game: all three in sudden death
+{
+  const g = new Game({ rnd });
+  const ids = ['A', 'B', 'C'].map((n) => g.join(n).id);
+  g.act(ids[0], { t: 'settings', settings: { target: 1, hands: 1, discards: 3 } });
+  g.act(ids[0], { t: 'start' });
+  ids.forEach((id) => { g.player(id).hand = [{ id: 900, r: 9, s: 'S' }]; });
+  ids.forEach((id) => g.act(id, { t: 'play', ids: [900] }));
+  assert.equal(g.sudden.length, 3);
+  ids.forEach((id) => g.act(id, { t: 'continue' }));
+  assert.ok(ids.every((id) => !g.player(id).out));
+}
+// --- the player who loses a round can still go on to win (points race)
+{
+  const g = new Game({ rnd });
+  const a = g.join('A').id, b = g.join('B').id;
+  g.act(a, { t: 'settings', settings: { target: 2, hands: 1, discards: 3 } });
+  g.act(a, { t: 'start' });
+  const round = (wa) => {
+    g.player(a).hand = [{ id: 900, r: wa ? 14 : 2, s: 'S' }]; g.player(b).hand = [{ id: 900, r: wa ? 2 : 14, s: 'H' }];
+    g.act(a, { t: 'play', ids: [900] }); g.act(b, { t: 'play', ids: [900] });
+    g.act(a, { t: 'continue' }); g.act(b, { t: 'continue' });
+    if (g.phase === 'draft') { g.act(a, { t: 'pick', index: -1 }); g.act(b, { t: 'pick', index: -1 }); }
+  };
+  round(true); round(false); assert.equal(g.sudden, null); assert.equal(g.phase, 'play');
+  round(false); assert.deepEqual(g.winners, [b]); assert.equal(g.phase, 'over');
+}
+console.log('sudden death: all pass');
