@@ -130,11 +130,8 @@
       this.round++;
       this.phase = 'play';
       this.reveal = null;
-      // One shuffle per round, copied to every player, so nobody wins on a
-      // luckier deck.
-      const shared = R.shuffle(R.newDeck(), this.rnd);
       for (const p of this.players) {
-        p.deck = shared.map((c) => ({ ...c }));
+        p.deck = R.shuffle(R.newDeck(), this.rnd); // everyone has their own deck
         p.hand = [];
         p.out = !!this.sudden && !this.sudden.includes(p.id); // watching sudden death
         if (!p.out) this.draw(p);

@@ -850,7 +850,7 @@
         <p><span class="mult sm">+4 Mult</span> adds to Mult. <span class="mult sm">x2 Mult</span> multiplies it.</p>
         <p>Pair of Kings with Gold Coin: <span class="chips sm">30</span> x <span class="mult sm">2 + 4</span> = <b>180</b></p>
         <p>x Mult always counts last, so it multiplies everything else.</p>`],
-      ['Winning', `<p>Everyone plays at the same time, from the same shuffled deck.</p>
+      ['Winning', `<p>Everyone plays at the same time, each with their own shuffled deck.</p>
         <p>When all hands are played, scores are revealed. Highest total wins the round and gets a point. A tie gives everyone tied a point.</p>
         <p>After each round everyone gets the same 3 rewards to choose from and picks one: a joker, or a level up that makes a poker hand score more.</p>
         <p>First to <b>${set.target}</b> point${set.target > 1 ? 's' : ''} wins.</p>

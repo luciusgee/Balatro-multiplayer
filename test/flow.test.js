@@ -105,14 +105,16 @@ playAll(g, J); g.act(J, { t: 'continue' });
 pj.offers = [{ kind: 'level', id: 'flush' }];
 g.act(J, { t: 'pick', index: 0 });
 assert.equal(pj.levels.flush, 3);
-// --- same deal: everyone draws the same cards
-g = new Game({ rnd });
-const D1 = g.join('D1').id, D2 = g.join('D2').id;
-g.act(D1, { t: 'start' });
-assert.deepEqual(g.player(D1).hand, g.player(D2).hand);
-g.act(D1, { t: 'discard', ids: g.player(D1).hand.slice(0, 2).map((c) => c.id) });
-g.act(D2, { t: 'discard', ids: g.player(D2).hand.slice(0, 2).map((c) => c.id) });
-assert.deepEqual(g.player(D1).hand, g.player(D2).hand);
+// --- everyone has their own deck: hands differ
+{
+  const g = new Game({ rnd });
+  const d1 = g.join('D1').id, d2 = g.join('D2').id;
+  g.act(d1, { t: 'start' });
+  const key = (id) => g.player(id).hand.map((c) => c.id).sort().join();
+  assert.notEqual(key(d1), key(d2), 'players should get different hands');
+  assert.equal(g.player(d1).deck.length, 44); assert.equal(g.player(d2).deck.length, 44);
+}
+
 // --- offers never include jokers you own
 const R = require('../js/logic.js');
 for (let i = 0; i < 200; i++) {
@@ -124,7 +126,8 @@ for (let i = 0; i < 200; i++) {
 }
 // restore keeps game, drops lobby guests
 const g2 = Game.restore(JSON.parse(JSON.stringify(g)));
-assert.equal(g2.players.length, 2);
+assert.equal(g2.players.length, g.players.length);
+assert.equal(g2.phase, g.phase);
 console.log('flow: all pass');
 
 // --- sudden death
