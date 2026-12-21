@@ -11,9 +11,11 @@
   const store = {
     get name() { return localStorage.getItem('jr-name') || ''; },
     set name(v) { localStorage.setItem('jr-name', v); },
+    // Per tab, so two tabs on one device never fight over a seat. It
+    // survives reloads, which is when it's needed.
     get token() {
-      let t = localStorage.getItem('jr-token');
-      if (!t) { t = Math.random().toString(36).slice(2) + Date.now().toString(36); localStorage.setItem('jr-token', t); }
+      let t = sessionStorage.getItem('jr-token');
+      if (!t) { t = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('jr-token', t); }
       return t;
     },
     get hostSave() { try { return JSON.parse(localStorage.getItem('jr-host') || 'null'); } catch (e) { return null; } },
@@ -64,6 +66,7 @@
     }
     S.game = game;
     S.code = code;
+    S.fresh = !!resume;
     showLoading('Opening room ' + code + '...');
     try {
       S.hostHandle = await Net.host(code, onClientConnection, (st) => {
@@ -72,10 +75,12 @@
       });
     } catch (e) {
       S.mode = null;
+      sessionStorage.removeItem('jr-hosting');
       renderHome(e.message);
       return;
     }
     history.replaceState(null, '', location.pathname + (Net.isLocal ? '?local=1' : ''));
+    sessionStorage.setItem('jr-hosting', code);
     broadcast();
   }
 
@@ -120,7 +125,7 @@
   function broadcast() {
     const g = S.game;
     for (const [pid, conn] of S.conns) conn.send({ t: 'view', view: g.viewFor(pid) });
-    store.hostSave = { code: S.code, game: g.toJSON(), at: Date.now() };
+    store.hostSave = { code: S.code, game: g.toJSON(), at: Date.now(), name: (g.player(S.myId) || {}).name };
     onView(g.viewFor(S.myId));
   }
 
@@ -134,6 +139,7 @@
       await connectClient(name);
     } catch (e) {
       S.mode = null;
+      sessionStorage.removeItem('jr-joined');
       renderHome(e.message, code);
     }
   }
@@ -141,11 +147,12 @@
   async function connectClient(name) {
     const conn = await Net.join(S.code, (st) => showLoading(st));
     S.conn = conn;
+    S.fresh = true;
     conn.onData((d) => {
       if (d.t === 'view') { hideBanner(); onView(d.view); }
-      else if (d.t === 'welcome') { S.myId = d.id; history.replaceState(null, '', location.pathname + '?room=' + S.code + (Net.isLocal ? '&local=1' : '')); }
+      else if (d.t === 'welcome') { S.myId = d.id; sessionStorage.setItem('jr-joined', JSON.stringify({ code: S.code, name })); history.replaceState(null, '', location.pathname + '?room=' + S.code + (Net.isLocal ? '&local=1' : '')); }
       else if (d.t === 'error') {
-        if (d.fatal) { S.fatal = true; S.mode = null; conn.close(); renderHome(d.msg, S.code); }
+        if (d.fatal) { sessionStorage.removeItem('jr-joined'); S.fatal = true; S.mode = null; conn.close(); renderHome(d.msg, S.code); }
         else toast(esc(d.msg));
       }
     });
@@ -178,7 +185,13 @@
     const prev = S.view;
     S.view = v;
     S.myId = v.you;
+    if (v.phase === 'lobby') { S.shownReveal = 0; S.seenRound = 0; S.seenPlays = 0; }
     if (v.round !== S.seenRound) { S.seenRound = v.round; S.seenPlays = 0; S.selected = []; S.pick = null; }
+    if (S.fresh) {
+      S.fresh = false;
+      S.seenPlays = v.me ? v.me.plays.length : 0;
+      if (v.reveal) S.shownReveal = v.reveal.round;
+    }
     if (v.phase !== 'draft') S.pick = null;
     if (v.me) {
       const ids = new Set(v.me.hand.map((c) => c.id));
@@ -285,7 +298,7 @@
         <div class="or">or</div>
         <button class="btn orange" data-act="create">Create a room</button>
         ${canResume ? `<button class="btn ghost" data-act="resume">Resume hosting room ${esc(save.code)} (round ${save.game.round})</button>` : ''}
-        <button class="btn ghost small" data-act="rules">How to play</button>
+        <button class="btn howto" data-act="rules">How to play</button>
         ${Net.isLocal ? '<p class="tag">Local test mode: rooms work between tabs of this browser.</p>' : ''}
       </div>`;
     const nameOf = () => {
@@ -312,7 +325,7 @@
   function showLoading(text) {
     app.innerHTML = `<div class="home"><div class="logo"><img class="spin" src="assets/cards/card_back.png" alt=""></div><p class="tag">${esc(text)}</p>
       <button class="btn ghost small" data-act="cancel">Cancel</button></div>`;
-    bind({ cancel() { location.href = location.pathname + (Net.isLocal ? '?local=1' : ''); } });
+    bind({ cancel() { sessionStorage.removeItem('jr-hosting'); sessionStorage.removeItem('jr-joined'); location.href = location.pathname + (Net.isLocal ? '?local=1' : ''); } });
   }
 
   // ------------------------------------------------------------ lobby
@@ -337,10 +350,10 @@
         ${opt('target', [3, 5, 7, 10], 'First to')}
         ${opt('hands', [1, 2, 3], 'Hands per round')}
         ${opt('discards', [1, 2, 3, 4], 'Discards per round')}
+        <button class="btn howto" data-act="rules">How to play</button>
         ${isHost
           ? `<button class="btn orange" data-act="start">${v.players.length < 2 ? 'Start solo practice' : 'Start game'}</button>`
-          : '<p class="tag">Waiting for the host to start...</p>'}
-        <button class="btn ghost small" data-act="rules">How to play</button>
+          : '<p class="tag">Waiting for the host to start</p>'}
       </div>`;
     bind({
       set(el) { act({ t: 'settings', settings: { ...v.settings, [el.dataset.k]: Number(el.dataset.v) } }); },
@@ -381,14 +394,15 @@
         <div class="stat"><span>Round score</span><b>${fmt(me.roundScore)}</b></div>
         <div class="stat"><span>Hands</span><b class="blue-t">${me.handsLeft}</b></div>
         <div class="stat"><span>Discards</span><b class="red-t">${me.discardsLeft}</b></div>
-        <button class="stat btnlike" data-act="hands"><span>Hands</span><b>?</b></button>
+        <button class="stat btnlike" data-act="hands"><span>Info</span><b>?</b></button>
       </div>
       <div class="jokers">${me.jokers.length ? me.jokers.map((j, i) => jokerHTML(j, '', i)).join('') : '<div class="nojk">No jokers</div>'}
         <div class="jcount">${me.jokers.length}/${Game.MAX_JOKERS}</div></div>
-      <div class="preview">${done ? '<div class="pv-name">Waiting for other players</div>' : preview}</div>
       <div class="playedrow">${me.plays.map((p, i) => `<div class="mini">Hand ${i + 1}: <b>${R.HAND_BY_ID[p.result.hand].name}</b> ${fmt(p.result.total)}</div>`).join('')}</div>
+      <div class="preview">${done ? `<div class="pv-name">Round total ${fmt(me.roundScore)}</div><div class="dim">Waiting for other players</div>` : preview}</div>
       ${done ? '' : `
-      <div class="hand">${hand.map((c) => cardHTML(c, S.selected.includes(c.id) ? 'sel' : '')).join('')}</div>
+      <div class="bottom">
+      <div class="hand" style="--n:${hand.length}">${hand.map((c) => cardHTML(c, S.selected.includes(c.id) ? 'sel' : '')).join('')}</div>
       <div class="deckinfo">${me.deckCount}/52 in deck</div>
       <div class="actions">
         <button class="btn blue" data-act="play" ${sel.length ? '' : 'disabled'}>Play hand</button>
@@ -396,7 +410,7 @@
           <button class="${S.sort === 'rank' ? 'on' : ''}" data-act="sort" data-s="rank">Rank</button>
           <button class="${S.sort === 'suit' ? 'on' : ''}" data-act="sort" data-s="suit">Suit</button></div>
         <button class="btn red" data-act="discard" ${sel.length && me.discardsLeft > 0 ? '' : 'disabled'}>Discard</button>
-      </div>`}`;
+      </div></div>`}`;
     app.querySelectorAll('.hand .card').forEach((el) => el.addEventListener('click', () => {
       const id = Number(el.dataset.id);
       if (S.selected.includes(id)) S.selected = S.selected.filter((x) => x !== id);
@@ -470,7 +484,7 @@
       ${scoreboardHTML(v)}
       ${me.picked ? `<div class="winline">Waiting for other players</div>
         <div class="jokers">${me.jokers.map((j, i) => jokerHTML(j, '', i)).join('')}</div>` : `
-      <p class="tag">Pick one${me.offers.length > 3 ? '. Lost the round: +1 choice' : ''}</p>
+      <p class="tag">Pick one</p>
       <div class="offers">${me.offers.map(offerHTML).join('')}</div>
       ${needReplace ? `<p class="tag">Joker slots full. Tap one to replace</p>` : '<h3 class="small-h">Your jokers</h3>'}
       <div class="jokers ${needReplace ? 'replace' : ''}">${me.jokers.length ? me.jokers.map((j, i) => jokerHTML(j, '', i)).join('') : '<div class="nojk">None yet</div>'}
@@ -559,7 +573,7 @@
     for (const st of r.steps) {
       if (fxSkip) break;
       set(st);
-      if (st.type === 'base') { pop($('.fxhand', fx), st.label, 'blue'); await delay(500); continue; }
+      if (st.type === 'base') { await delay(400); continue; }
       const target = st.src && st.src.joker ? fx.querySelector(`.fxjokers [data-joker="${st.src.joker}"]`)
         : fx.querySelector(`.fxcards [data-id="${st.cardId}"]`);
       if (st.type === 'card') pop(target, '+' + st.add, 'blue');
@@ -595,7 +609,7 @@
     fx.hidden = false;
     fx.innerHTML = `<div class="fxbox"><div class="fxhand">Round ${rv.round}</div><div class="fxhint">tap to skip</div></div>`;
     await sleep(1100);
-    let skipAll = false;
+    let skipAll = fxSkip;
     for (const r of order) {
       if (skipAll) break;
       for (let i = 0; i < r.plays.length; i++) {
@@ -657,27 +671,71 @@
       <p class="tag">Score = (hand chips + card chips) x mult<br>2-10 = face value, J Q K = 10, A = 11</p>`);
   }
 
-  function showRules() {
-    showModal(`<h2>How to play</h2><div class="rules"><ol>
-        <li>Everyone plays at once, each with their own 52 card deck.</li>
-        <li>You hold 8 cards. Select up to 5, then Play or Discard.</li>
-        <li>Hand type sets base <span class="chips sm">Chips</span> x <span class="mult sm">Mult</span>. Only cards in the hand add chips.</li>
-        <li>Jokers add chips, add mult or multiply mult, left to right.</li>
-        <li>Highest round total wins the point. Ties all score.</li>
-        <li>Between rounds pick a joker or a hand level up.</li>
-        <li>First to the target wins.</li>
-      </ol>
-      <p>Straights and flushes need 5 cards. Aces can be low in a straight.</p>
-      <p>The host's phone runs the game: keep it open. Dropped players rejoin with the same code and name.</p></div>`);
+  // Step by step guide. Opens over any screen, so players can read it in
+  // the lobby and close it when they're ready.
+  function showRules(start) {
+    const cards = (list) => `<div class="tcards">${list.map(([r, su]) => cardHTML({ r, s: su, id: -1 }, 'tiny')).join('')}</div>`;
+    const set = S.view ? S.view.settings : { hands: 2, discards: 3, target: 3 };
+    const pages = [
+      ['Your hand', `<p>Each round you get 8 cards.</p>${cards([[13, 'S'], [13, 'H'], [9, 'D'], [6, 'C'], [2, 'S']])}
+        <p>Tap a card to select it. Tap again to unselect. You can select up to 5.</p>`],
+      ['Play or discard', `<p><b>Play hand</b> scores the selected cards.</p>
+        <p><b>Discard</b> throws them away and you draw new ones.</p>
+        <p>This game: <b>${set.hands}</b> hand${set.hands > 1 ? 's' : ''} and <b>${set.discards}</b> discard${set.discards > 1 ? 's' : ''} per round.</p>`],
+      ['Scoring', `<p>Your poker hand gives starting <span class="chips sm">Chips</span> and <span class="mult sm">Mult</span>.</p>
+        <p>The cards that make the hand add their value to Chips. 2 to 10 = face value, J Q K = 10, A = 11.</p>
+        ${cards([[13, 'S'], [13, 'H']])}
+        <p>Pair of Kings: <span class="chips sm">10 + 10 + 10</span> x <span class="mult sm">2</span> = <b>60</b></p>
+        <p>Cards that aren't part of the hand don't score.</p>`],
+      ['Poker hands', `<table class="htable">${R.HANDS.map((h) => `<tr><td class="hn">${h.name}</td>
+        <td><span class="chips sm">${h.chips}</span>x<span class="mult sm">${h.mult}</span></td></tr>`).join('')}</table>
+        <p>Straights and flushes need all 5 cards. Tap <b>Info</b> in game to see this list.</p>`],
+      ['Jokers', `<div class="tjokers">${jokerHTML('tip_jar')}${jokerHTML('wildfire')}</div>
+        <p>Jokers boost every hand you play. You can hold 5.</p>
+        <p><span class="mult sm">+4 Mult</span> adds to Mult. <span class="mult sm">x2 Mult</span> multiplies it.</p>
+        <p>Pair of Kings with Gold Coin: <span class="chips sm">30</span> x <span class="mult sm">2 + 4</span> = <b>180</b></p>
+        <p>x Mult always counts last, so it multiplies everything else.</p>`],
+      ['Winning', `<p>Everyone plays at the same time, from the same shuffled deck.</p>
+        <p>When all hands are played, scores are revealed. Highest total wins the round and gets a point. A tie gives everyone tied a point.</p>
+        <p>After each round everyone picks one reward: a joker, or a level up that makes a poker hand score more.</p>
+        <p>First to <b>${set.target}</b> point${set.target > 1 ? 's' : ''} wins.</p>`],
+      ['Staying connected', `<p>The host's phone runs the game. Host: keep the game open and the screen on.</p>
+        <p>If your phone drops out, open the game again. It reconnects to your seat on its own. If not, join with the same code and name.</p>`],
+    ];
+    let i = start || 0;
+    const draw = () => {
+      const [title, body] = pages[i];
+      modal.hidden = false;
+      modal.innerHTML = `<div class="mbox tut">
+        <div class="tstep">${i + 1} / ${pages.length}</div>
+        <h2>${title}</h2><div class="tbody">${body}</div>
+        <div class="tnav">
+          <button class="btn ghost" data-t="back" ${i === 0 ? 'disabled' : ''}>Back</button>
+          ${i < pages.length - 1 ? '<button class="btn blue" data-t="next">Next</button>' : '<button class="btn orange" data-t="done">Got it</button>'}
+        </div>
+        ${i < pages.length - 1 ? '<button class="btn ghost small" data-t="done">Close</button>' : ''}</div>`;
+      modal.querySelectorAll('[data-t]').forEach((el) => {
+        el.onclick = () => {
+          const t = el.dataset.t;
+          if (t === 'next') i++;
+          else if (t === 'back') i--;
+          else { modal.hidden = true; return; }
+          draw();
+        };
+      });
+    };
+    draw();
   }
 
   function showMenu() {
     const v = S.view;
-    const btns = [{ label: 'Poker hands', fn: showHandsTable }, { label: 'How to play', fn: showRules }];
+    const btns = [{ label: 'How to play', fn: () => showRules() }, { label: 'Poker hands', fn: showHandsTable }];
     if (v && v.you === v.hostId && v.players.some((p) => !p.connected)) btns.push({ label: 'Remove offline players', fn: dropOffline });
     btns.push({ label: 'Leave game', cls: 'red', fn: () => {
       if (!confirm(S.mode === 'host' ? 'You are the host. Leaving ends the game for everyone. Leave?' : 'Leave this game?')) return;
       if (S.mode === 'host') store.hostSave = null;
+      sessionStorage.removeItem('jr-hosting');
+      sessionStorage.removeItem('jr-joined');
       location.href = location.pathname + (Net.isLocal ? '?local=1' : '');
     } });
     const others = v ? v.players.filter((p) => p.id !== v.you) : [];
@@ -701,5 +759,18 @@
     if (S.mode === 'host' && S.view && S.view.phase !== 'lobby') { e.preventDefault(); e.returnValue = ''; }
   });
 
-  renderHome();
+  // A reload mid-game drops straight back into the room.
+  function joined() { try { return JSON.parse(sessionStorage.getItem('jr-joined') || 'null'); } catch (e) { return null; } }
+  (function boot() {
+    const params = new URLSearchParams(location.search);
+    const room = (params.get('room') || '').toUpperCase();
+    const save = store.hostSave;
+    if (sessionStorage.getItem('jr-hosting') && save && save.code === sessionStorage.getItem('jr-hosting')) {
+      startHosting(save.name || store.name, save);
+    } else if (room && joined() && joined().code === room) {
+      joinRoom(room, joined().name);
+    } else {
+      renderHome();
+    }
+  })();
 })();

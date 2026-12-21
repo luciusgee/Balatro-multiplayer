@@ -108,7 +108,7 @@
   // ---------------------------------------------------------------- Jokers
   // Original jokers. kind: 'card' runs once per scoring card,
   // 'hand' runs once after all cards have scored.
-  // ctx: { hand, cards, scoring, discardsLeft, myPoints, points:[all], isLowest }
+  // ctx: { hand, contains, cards, scoring, discardsLeft }
   const JOKERS = [
     { id: 'tip_jar', name: 'Gold Coin', rarity: 1, text: '+4 Mult',
       hand: () => ({ mult: 4 }) },
@@ -154,14 +154,8 @@
       hand: (x) => x.contains.has('flush') && { xmult: 2 } },
     { id: 'patience', name: 'Pocket Watch', rarity: 2, text: '+4 Mult per discard left',
       hand: (x) => x.discardsLeft > 0 && { mult: 4 * x.discardsLeft } },
-    { id: 'glass_cannon', name: 'Glass Cannon', rarity: 3, text: 'x2.5 Mult, but 1 fewer discard each round',
-      hand: () => ({ xmult: 2.5 }), discardPenalty: 1 },
-    { id: 'rabbit_foot', name: "Rabbit's Foot", rarity: 2, text: 'x2 Mult while you have the fewest points',
-      hand: (x) => x.isLowest && { xmult: 2 } },
-    { id: 'spyglass', name: 'Spyglass', rarity: 2, text: '+5 Mult per point the leader has',
-      hand: (x) => { const top = Math.max(0, ...x.points); return top > 0 && { mult: 5 * top }; } },
-    { id: 'champion', name: 'Champion', rarity: 2, text: '+30 Chips per point you have',
-      hand: (x) => x.myPoints > 0 && { chips: 30 * x.myPoints } },
+    { id: 'glass_cannon', name: 'Glass Cannon', rarity: 3, text: 'x3 Mult if hand contains a Full House',
+      hand: (x) => x.contains.has('full_house') && { xmult: 3 } },
   ];
   const JOKER_BY_ID = Object.fromEntries(JOKERS.map((j) => [j.id, j]));
 
@@ -178,8 +172,7 @@
     const steps = [{ type: 'base', chips, mult, label: `${HAND_BY_ID[ev.id].name} lvl.${level}` }];
     const ctx = {
       hand: ev.id, contains: ev.contains, cards, scoring: ev.scoring,
-      discardsLeft: opts.discardsLeft || 0, myPoints: opts.myPoints || 0,
-      points: opts.points || [], isLowest: !!opts.isLowest,
+      discardsLeft: opts.discardsLeft || 0,
     };
     const jokers = (opts.jokers || []).map((id) => JOKER_BY_ID[id]).filter(Boolean);
     const apply = (fx, src) => {
@@ -188,12 +181,22 @@
       if (fx.mult) { mult += fx.mult; steps.push({ type: 'mult', src, add: fx.mult, chips, mult }); }
       if (fx.xmult) { mult = round2(mult * fx.xmult); steps.push({ type: 'xmult', src, add: fx.xmult, chips, mult }); }
     };
+    const later = []; // x Mult from cards, applied with the other x Mult at the end
     for (const c of ev.scoring) {
       chips += cardChips(c.r);
       steps.push({ type: 'card', cardId: c.id, add: cardChips(c.r), chips, mult });
-      for (const j of jokers) if (j.card) apply(j.card(c, ctx), { joker: j.id, cardId: c.id });
+      for (const j of jokers) {
+        const f = j.card && j.card(c, ctx);
+        if (!f) continue;
+        apply({ chips: f.chips, mult: f.mult }, { joker: j.id, cardId: c.id });
+        if (f.xmult) later.push([{ xmult: f.xmult }, { joker: j.id, cardId: c.id }]);
+      }
     }
-    for (const j of jokers) if (j.hand) apply(j.hand(ctx), { joker: j.id });
+    // Hand jokers: all +Chips/+Mult first, then x Mult, so joker order never matters.
+    const fx = jokers.filter((j) => j.hand).map((j) => [j, j.hand(ctx)]).filter(([, f]) => f);
+    for (const [j, f] of fx) apply({ chips: f.chips, mult: f.mult }, { joker: j.id });
+    for (const [f, src] of later) apply(f, src);
+    for (const [j, f] of fx) apply({ xmult: f.xmult }, { joker: j.id });
     const total = Math.floor(chips * mult);
     return { hand: ev.id, level, scoringIds: ev.scoring.map((c) => c.id), chips, mult, total, steps };
   }
@@ -208,7 +211,7 @@
     const weighted = [];
     for (const j of pool) for (let i = 0; i < (j.rarity === 1 ? 4 : j.rarity === 2 ? 2 : 1); i++) weighted.push(j.id);
     const used = new Set();
-    const nUp = count >= 4 ? 2 : 1;
+    const nUp = 1;
     while (offers.length < count - nUp && weighted.length) {
       const id = weighted[Math.floor(rnd() * weighted.length)];
       if (used.has(id)) { if (used.size >= pool.length) break; continue; }

@@ -29,6 +29,16 @@
     // Detect phones that vanish without closing (screen locked, app switched).
     let lastSeen = Date.now();
     dc.on('data', () => { lastSeen = Date.now(); });
+    // Coming back from the background (phone locked, app switched): if the
+    // link went quiet, drop it now so the reconnect starts straight away.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && !closed && Date.now() - lastSeen > 6000) {
+        try { dc.close(); } catch (e) {}
+        fireClose();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    closeFns.push(() => document.removeEventListener('visibilitychange', onVisible));
     const ping = setInterval(() => {
       if (closed) return clearInterval(ping);
       if (Date.now() - lastSeen > 15000) { try { dc.close(); } catch (e) {} fireClose(); return; }
@@ -57,10 +67,18 @@
           peer.on('connection', (dc) => {
             dc.on('open', () => onConnection(wrapPeerConn(dc)));
           });
-          peer.on('disconnected', () => {
-            // Lost the broker; existing games keep working, but new joins need it.
+          // Lost the broker: games in progress keep working, but joins and
+          // rejoins need it, so keep trying to get back.
+          const retry = () => {
+            if (peer.destroyed || !peer.disconnected) return;
             onStatus && onStatus('reconnecting');
-            setTimeout(() => { if (!peer.destroyed) peer.reconnect(); }, 2000);
+            try { peer.reconnect(); } catch (e) {}
+            setTimeout(retry, 4000);
+          };
+          peer.on('disconnected', () => setTimeout(retry, 1000));
+          peer.on('open', () => onStatus && onStatus('online'));
+          document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') retry();
           });
           peer.on('error', (err) => {
             if (!opened && err.type === 'unavailable-id' && tries++ < 6) {

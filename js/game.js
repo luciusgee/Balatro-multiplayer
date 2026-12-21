@@ -27,6 +27,7 @@
       const g = new Game(opts);
       Object.assign(g, data);
       g.players.forEach((p) => { p.connected = false; });
+      if (g.phase === 'lobby') g.players = g.players.filter((p) => p.id === g.hostId);
       return g;
     }
 
@@ -96,7 +97,6 @@
           this.maybeAdvance();
           return null;
         case 'pick': return this.pick(p, msg.index, msg.replace);
-        case 'sell': return this.sell(p, msg.index);
         case 'dropOffline':
           if (!isHost) return 'Only the host can remove players';
           this.players = this.players.filter((x) => x.connected || x.id === this.hostId);
@@ -125,21 +125,20 @@
       this.round++;
       this.phase = 'play';
       this.reveal = null;
-      const pts = this.players.map((p) => p.points);
+      // One shuffle per round, copied to every player, so nobody wins on a
+      // luckier deck.
+      const shared = R.shuffle(R.newDeck(), this.rnd);
       for (const p of this.players) {
-        p.deck = R.shuffle(R.newDeck(), this.rnd);
+        p.deck = shared.map((c) => ({ ...c }));
         p.hand = [];
         this.draw(p);
         p.handsLeft = this.settings.hands;
-        const penalty = p.jokers.reduce((n, j) => n + ((R.JOKER_BY_ID[j] || {}).discardPenalty || 0), 0);
-        p.discardsLeft = Math.max(0, this.settings.discards - penalty);
+        p.discardsLeft = this.settings.discards;
         p.roundScore = 0;
         p.plays = [];
         p.ready = false;
         p.offers = null;
         p.picked = false;
-        p.startPoints = p.points;
-        p.allPoints = pts;
       }
     }
 
@@ -160,13 +159,7 @@
       if (p.handsLeft <= 0) return 'No hands left this round';
       const cards = this.takeCards(p, ids);
       if (!cards) return 'Pick 1 to 5 cards';
-      const others = this.players.map((q) => q.startPoints);
-      const min = Math.min(...others);
-      const result = R.scoreHand(cards, {
-        levels: p.levels, jokers: p.jokers, discardsLeft: p.discardsLeft,
-        myPoints: p.startPoints, points: others,
-        isLowest: p.startPoints === min && others.some((x) => x > min),
-      });
+      const result = R.scoreHand(cards, { levels: p.levels, jokers: p.jokers, discardsLeft: p.discardsLeft });
       p.hand = p.hand.filter((c) => !ids.includes(c.id));
       p.handsLeft--;
       p.roundScore += result.total;
@@ -208,11 +201,6 @@
       return null;
     }
 
-    sell(p, index) {
-      if (index >= 0 && index < p.jokers.length) p.jokers.splice(index, 1);
-      return null;
-    }
-
     // Moves the game on once every connected player has finished the phase.
     maybeAdvance() {
       const active = this.players.filter((p) => p.connected);
@@ -243,9 +231,8 @@
     afterReveal() {
       if (this.winners.length) { this.phase = 'over'; return; }
       this.phase = 'draft';
-      const won = new Set(this.reveal.winners);
       for (const p of this.players) {
-        p.offers = R.makeOffers(won.has(p.id) ? 3 : 4, p.jokers, this.rnd);
+        p.offers = R.makeOffers(3, p.jokers, this.rnd);
         p.picked = !p.connected;
       }
       this.maybeAdvance();
