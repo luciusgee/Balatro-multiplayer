@@ -80,8 +80,11 @@ g.act(H, { t: 'continue' });
 g.setConnected(P, false);
 assert.equal(g.phase, 'draft');
 g.act(H, { t: 'pick', index: -1 });
-assert.equal(g.phase, 'play', 'offline player skipped in draft');
+assert.equal(g.phase, 'draft', 'waits for the offline player to pick');
+assert.equal(g.act(P, { t: 'skipOffline' }), 'Only the host can do that');
 g.join('Pat', { token: 'p' });
+assert.equal(g.act(P, { t: 'pick', index: 0, replace: 0 }), null, 'back online, still gets their pick');
+assert.equal(g.phase, 'play');
 assert.equal(g.player(P).hand.length, 8);
 
 // --- full joker slots require a replacement; level ups stack
@@ -239,4 +242,28 @@ console.log('flow: all pass');
   }
   assert.ok(differed > 0, 'players should get different reward choices');
 }
-console.log('sudden death + rewards: all pass');
+// --- carry on without a dropped player: they stay in, miss the turn
+{
+  const g = new Game({ rnd });
+  const a = g.join('A').id, b = g.join('B').id, c = g.join('C').id;
+  g.act(a, { t: 'settings', settings: { target: 5, hands: 1, discards: 3 } });
+  g.act(a, { t: 'start' });
+  g.act(a, { t: 'play', ids: [g.player(a).hand[0].id] });
+  g.act(b, { t: 'play', ids: [g.player(b).hand[0].id] });
+  g.setConnected(c, false);
+  assert.equal(g.phase, 'play');
+  g.act(a, { t: 'skipOffline' });
+  assert.equal(g.phase, 'reveal');
+  assert.equal(g.reveal.results.find((r) => r.id === c).score, 0);
+  assert.equal(g.players.length, 3, 'still in the game');
+  g.act(a, { t: 'continue' }); g.act(b, { t: 'continue' });
+  assert.equal(g.phase, 'draft');
+  g.act(a, { t: 'pick', index: 0 }); g.act(b, { t: 'pick', index: 0 });
+  assert.equal(g.phase, 'draft', 'waiting on C');
+  g.act(a, { t: 'skipOffline' });
+  assert.equal(g.phase, 'play');
+  g.join('C');
+  assert.equal(g.player(c).hand.length, 8, 'C back in for the next round');
+  assert.equal(g.player(c).handsLeft, 1);
+}
+console.log('sudden death + rewards + dropouts: all pass');

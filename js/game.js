@@ -98,6 +98,18 @@
           this.maybeAdvance();
           return null;
         case 'pick': return this.pick(p, msg.index, msg.replace);
+        case 'skipOffline':
+          // Carry on without players whose phones dropped out, keeping them in
+          // the game: an unplayed round scores what they had, a pick is skipped.
+          if (!isHost) return 'Only the host can do that';
+          for (const q of this.players) {
+            if (q.connected) continue;
+            if (this.phase === 'play') q.handsLeft = 0;
+            if (this.phase === 'draft') q.picked = true;
+            if (this.phase === 'reveal') q.ready = true;
+          }
+          this.maybeAdvance();
+          return null;
         case 'dropOffline':
           if (!isHost) return 'Only the host can remove players';
           // Keep the host, and a player who has already won the game.
@@ -217,7 +229,7 @@
       }
       if (this.phase === 'play' && this.players.every((p) => p.handsLeft <= 0)) this.endRound();
       else if (this.phase === 'reveal' && active.every((p) => p.ready)) this.afterReveal();
-      else if (this.phase === 'draft' && active.every((p) => p.picked)) this.startRound();
+      else if (this.phase === 'draft' && this.players.every((p) => p.picked)) this.startRound();
     }
 
     endRound() {
@@ -258,7 +270,7 @@
       // Everyone gets their own random choices, never a joker they already have.
       for (const p of this.players) {
         p.offers = R.makeOffers(3, p.jokers, this.rnd);
-        p.picked = !p.connected;
+        p.picked = false; // wait for everyone, even if their phone dropped out
       }
       this.maybeAdvance();
     }

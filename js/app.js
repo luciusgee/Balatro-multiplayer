@@ -415,6 +415,7 @@
       <div class="playedrow">${me.plays.map((p, i) => `<div class="mini">Hand ${i + 1}: <b>${R.HAND_BY_ID[p.result.hand].name}</b> ${fmt(p.result.total)}</div>`).join('')}</div>
       <div class="preview">${me.out ? '<div class="pv-name">Watching</div><div class="dim">Results show when they finish</div>'
         : done ? `<div class="pv-name">Round total ${fmt(me.roundScore)}</div><div class="dim">Waiting for other players</div>` : preview}</div>
+      ${hostDropButton(v)}
       ${done ? '' : `
       <div class="bottom">
       <div class="hand" style="--n:${hand.length}">${hand.map((c) => cardHTML(c, S.selected.includes(c.id) ? 'sel' : '')).join('')}</div>
@@ -435,6 +436,8 @@
     }));
     const selIds = () => hand.filter((c) => S.selected.includes(c.id)).map((c) => c.id);
     bind({
+      skipoff: skipOffline,
+      drop: dropOffline,
       play() { const ids = selIds(); S.selected = []; act({ t: 'play', ids }); },
       discard() { const ids = selIds(); S.selected = []; act({ t: 'discard', ids }); },
       sort(el) { S.sort = el.dataset.s; localStorage.setItem('jr-sort', S.sort); render(); },
@@ -468,6 +471,7 @@
         ${hostDropButton(v)}
       </div>`;
     bind({
+      skipoff: skipOffline,
       cont() {
         if (S.mode === 'local') { for (const p of S.game.players) S.game.act(p.id, { t: 'continue' }); broadcast(); }
         else act({ t: 'continue' });
@@ -477,8 +481,14 @@
   }
 
   function hostDropButton(v) {
-    return v.you === v.hostId && v.players.some((p) => !p.connected)
-      ? '<button class="btn ghost small" data-act="drop">Remove offline players</button>' : '';
+    if (S.mode !== 'host' || !v.players.some((p) => !p.connected)) return '';
+    const off = v.players.filter((p) => !p.connected).map((p) => esc(p.name)).join(' and ');
+    return `<p class="tag">${off} dropped out. Wait for them to come back, or:</p>
+      <button class="btn ghost small" data-act="skipoff">Carry on without them this round</button>
+      <button class="btn ghost small" data-act="drop">Remove them from the game</button>`;
+  }
+  function skipOffline() {
+    if (confirm('Carry on without the players who dropped out? They stay in the game but miss this turn.')) act({ t: 'skipOffline' });
   }
   function dropOffline() {
     if (confirm('Remove players who are offline? They can no longer rejoin this game.')) act({ t: 'dropOffline' });
@@ -535,6 +545,7 @@
       });
     }
     bind({
+      skipoff: skipOffline,
       skip() { act({ t: 'pick', index: -1 }); },
       take() { act({ t: 'pick', index: S.pick }); },
       drop: dropOffline,
@@ -886,7 +897,10 @@
   function showMenu() {
     const v = S.view;
     const btns = [{ label: 'How to play', fn: () => showRules() }, { label: 'Poker hands', fn: showHandsTable }];
-    if (v && v.you === v.hostId && v.players.some((p) => !p.connected)) btns.push({ label: 'Remove offline players', fn: dropOffline });
+    if (S.mode === 'host' && v.players.some((p) => !p.connected)) {
+      btns.push({ label: 'Carry on without dropped players', fn: skipOffline });
+      btns.push({ label: 'Remove dropped players', fn: dropOffline });
+    }
     btns.push({ label: 'Leave game', cls: 'red', fn: () => {
       if (!confirm(S.mode === 'host' ? 'You are the host. Leaving ends the game for everyone. Leave?' : S.mode === 'local' ? 'End this game?' : 'Leave this game?')) return;
       if (S.mode === 'host') store.hostSave = null;

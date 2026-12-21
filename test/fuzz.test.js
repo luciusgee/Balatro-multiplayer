@@ -27,7 +27,7 @@ function check(g) {
   for (const p of g.players) { const v = g.viewFor(p.id); assert.ok(v.me); JSON.stringify(v); }
 }
 
-let games = 0, sudden = 0, drops = 0, totalActions = 0;
+let games = 0, sudden = 0, drops = 0, skips = 0, totalActions = 0;
 for (let n = 0; n < 1500; n++) {
   const g = new Game({ rnd });
   const np = 1 + Math.floor(rnd() * 4);
@@ -45,6 +45,7 @@ for (let n = 0; n < 1500; n++) {
     if (r < 0.01 && p.id !== host && p.connected) g.setConnected(p.id, false);
     else if (r < 0.03 && !p.connected) { const j = g.join(p.name, { token: p.name }); assert.equal(j.id, p.id); }
     else if (r < 0.035 && g.players.some((q) => !q.connected)) { g.act(host, { t: 'dropOffline' }); drops++; }
+    else if (r < 0.045 && g.players.some((q) => !q.connected)) { assert.equal(g.act(host, { t: 'skipOffline' }), null); skips++; }
     else if (!p.connected) { /* offline players do nothing */ }
     else if (g.phase === 'play' && p.handsLeft > 0) {
       const k = 1 + Math.floor(rnd() * 5);
@@ -73,4 +74,4 @@ for (let n = 0; n < 1500; n++) {
   assert.equal(g.players.filter((q) => q.points === top).length, 1, 'winner is unique on points');
   games++; if (sawSudden) sudden++;
 }
-console.log(`fuzz: ${games} games, ${totalActions} actions, ${sudden} with sudden death, ${drops} drops, all pass`);
+console.log(`fuzz: ${games} games, ${totalActions} actions, ${sudden} with sudden death, ${drops} drops, ${skips} carry-ons, all pass`);
