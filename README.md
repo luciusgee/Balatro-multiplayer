@@ -16,7 +16,7 @@ Local test without network: add `?local=1` and open several tabs in one browser.
 ## Assets
 
 - Playing cards: [Playing Cards Pack](https://opengameart.org/content/playing-cards-pack) by Kenney, CC0
-- Joker icons: [496 pixel art icons for medieval/fantasy RPG](https://opengameart.org/content/496-pixel-art-icons-for-medievalfantasy-rpg) by Henrique Lazarini (7Soul1), CC0
+- Joker icons and avatars: [496 pixel art icons for medieval/fantasy RPG](https://opengameart.org/content/496-pixel-art-icons-for-medievalfantasy-rpg) by Henrique Lazarini (7Soul1), CC0
 - Font: [Silkscreen](https://kottke.org/plus/type/silkscreen/) by Jason Kottke, SIL Open Font Licence
 - PeerJS, MIT
 

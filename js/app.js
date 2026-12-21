@@ -18,6 +18,8 @@
       if (!t) { t = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('jr-token', t); }
       return t;
     },
+    get avatar() { return localStorage.getItem('jr-avatar') || ''; },
+    set avatar(v) { localStorage.setItem('jr-avatar', v); },
     get hostSave() { try { return JSON.parse(localStorage.getItem('jr-host') || 'null'); } catch (e) { return null; } },
     set hostSave(v) { if (v) localStorage.setItem('jr-host', JSON.stringify(v)); else localStorage.removeItem('jr-host'); },
   };
@@ -34,7 +36,7 @@
     conn: null, fatal: false,
     // local UI state
     selected: [], sort: localStorage.getItem('jr-sort') || 'rank',
-    seenPlays: 0, seenHand: 0, shownReveal: 0, pick: null,
+    seenPlays: 0, seenHand: 0, shownReveal: 0, pick: null, crushed: {}, stage: {},
   };
 
   if (Net.isLocal) { window.__S = S; window.__act = (pid, msg) => hostHandle(pid, msg); } // test hook, local test mode only
@@ -64,7 +66,7 @@
     } else {
       code = newCode();
       game = new Game();
-      S.myId = game.join(name, { token: store.token }).id;
+      S.myId = game.join(name, { token: store.token, avatar: store.avatar }).id;
     }
     S.game = game;
     S.code = code;
@@ -91,7 +93,7 @@
     conn.onData((d) => {
       if (!d || typeof d !== 'object') return;
       if (d.t === 'hello') {
-        const r = S.game.join(d.name, { token: d.token });
+        const r = S.game.join(d.name, { token: d.token, avatar: d.avatar });
         if (r.error) { conn.send({ t: 'error', msg: r.error, fatal: true }); setTimeout(() => conn.close(), 500); return; }
         pid = r.id;
         const old = S.conns.get(pid);
@@ -169,7 +171,7 @@
       S.conn = null;
       reconnectLoop(name);
     });
-    conn.send({ t: 'hello', name, token: store.token });
+    conn.send({ t: 'hello', name, token: store.token, avatar: store.avatar });
   }
 
   async function reconnectLoop(name) {
@@ -200,7 +202,7 @@
       S.seenPlays = v.me ? v.me.plays.length : 0;
       if (v.reveal) S.shownReveal = v.reveal.seq;
     }
-    if (v.phase !== 'draft') S.pick = null;
+    if (v.phase !== 'draft') { S.pick = null; S.gambling = false; S.shopOpen = false; S.shopPick = null; }
     if (v.me) {
       const ids = new Set(v.me.hand.map((c) => c.id));
       S.selected = S.selected.filter((id) => ids.has(id));
@@ -214,7 +216,13 @@
     if (v.reveal && v.reveal.seq > S.shownReveal) {
       S.shownReveal = v.reveal.seq;
       const reveal = v.reveal;
-      queueFx(() => animateReveal(reveal, v));
+      S.revealing = reveal.seq; // hide the results until the hands have played out
+      queueFx(async () => {
+        try { await animateReveal(reveal, v); } finally {
+          if (S.revealing === reveal.seq) { S.revealing = 0; render(); }
+        }
+        await slowReveal(reveal);
+      });
     }
     if (prev && prev.phase === 'lobby' && v.phase === 'play') requestWakeLock();
     render();
@@ -241,6 +249,14 @@
   function cardHTML(c, extra) {
     return `<div class="card ${extra || ''}" data-id="${c.id}"><img src="${cardSrc(c)}" alt="${R.rankLabel(c.r)} of ${R.SUIT_NAME[c.s]}" draggable="false"></div>`;
   }
+  const avatar = (id, cls) => `<div class="av ${cls || ''}"><img src="assets/avatars/${id || 'helm'}.png" alt="" draggable="false"></div>`;
+  const avatarOf = (v, pid) => (v.players.find((p) => p.id === pid) || {}).avatar;
+  // The player out in front on game points (no glow while tied or at 0).
+  const leaderOf = (v) => {
+    const top = Math.max(0, ...v.players.map((p) => p.points));
+    const lead = v.players.filter((p) => p.points === top);
+    return top > 0 && lead.length === 1 ? lead[0].id : null;
+  };
   const icon = (id, cls) => `<img class="${cls || 'ico'}" src="assets/icons/${id}.png" alt="" draggable="false">`;
 
   function jokerHTML(id, extra, i) {
@@ -255,9 +271,9 @@
     const t = v.settings.target;
     return `<div class="scoreboard">${v.players.map((p) => `
       <div class="pl ${p.id === v.you ? 'me' : ''} ${p.connected ? '' : 'off'}">
-        <div class="pn">${esc(p.name)}</div>
+        <div class="pn">${avatar(p.avatar, 'xs' + (p.id === leaderOf(v) ? ' glow' : ''))}${esc(p.name)}</div>
         <div class="pips">${Array.from({ length: t }, (_, i) => `<i class="${i < p.points ? 'on' : ''}"></i>`).join('')}</div>
-        ${v.phase === 'lobby' || v.phase === 'over' || p.out || v.sudden ? '' : `<div class="hwt">Total ${fmt(p.roundScore)}</div>`}
+        ${v.phase === 'lobby' || v.phase === 'over' || p.out || v.sudden ? '' : `<div class="hwt">Total ${p.roundScore == null ? '?' : fmt(p.roundScore)}</div>`}
         <div class="ps">${esc(p.status)}</div>
       </div>`).join('')}</div>`;
   }
@@ -404,7 +420,7 @@
           <button class="btn ghost small" data-act="share">Share invite link</button>
         </div>
         <h3>Players ${v.players.length}/4</h3>
-        <ul class="plist">${v.players.map((p) => `<li>${esc(p.name)}${p.id === v.you ? ' <em>you</em>' : ''}${p.id === v.hostId ? ' <em>host</em>' : ''}</li>`).join('')}
+        <ul class="plist">${v.players.map((p) => `<li ${p.id === v.you ? 'data-act="pickav"' : ''}>${avatar(p.avatar, 'sm')}${esc(p.name)}${p.id === v.you ? ' <em>you</em>' : ''}${p.id === v.hostId ? ' <em>host</em>' : ''}${p.id === v.you ? '<span class="change">Change</span>' : ''}</li>`).join('')}
           ${Array.from({ length: 4 - v.players.length }, () => '<li class="empty">waiting...</li>').join('')}</ul>
         <h3>Rules ${isHost ? '' : '<small>(host picks)</small>'}</h3>
         ${opt('target', [3, 5, 7, 10], 'Rounds to win')}
@@ -413,9 +429,13 @@
         <button class="btn howto" data-act="rules">How to play</button>
         ${isHost
           ? `<button class="btn orange" data-act="start">${v.players.length < 2 ? 'Start solo practice' : 'Start game'}</button>`
-          : '<p class="tag">Waiting for the host to start</p>'}
+          : '<p class="tag">Waiting for the host to start</p>' + tickerHTML(v)}
       </div>`);
     bind({
+      pickav() {
+        const taken = v.players.filter((p) => p.id !== v.you).map((p) => p.avatar);
+        showAvatarPicker(taken, (id) => { store.avatar = id; act({ t: 'avatar', id }); });
+      },
       set(el) { act({ t: 'settings', settings: { ...v.settings, [el.dataset.k]: Number(el.dataset.v) } }); },
       start() { act({ t: 'start' }); },
       rules() { showRules(); },
@@ -463,6 +483,7 @@
         <div class="jcount">${me.jokers.length}/${Game.MAX_JOKERS}</div></div>
       <div class="preview">${me.out ? '<div class="pv-name">Watching</div><div class="dim">Results show when they finish</div>'
         : done ? `<div class="pv-name">${last ? `${R.HAND_BY_ID[last.result.hand].name}: ${fmt(me.handScore)}` : 'Skipped'}</div><div class="dim">Round total ${fmt(me.roundScore)}. Waiting for other players</div>` : preview}</div>
+      ${done || me.out ? tickerHTML(v) : ''}
       ${hostDropButton(v)}
       ${done ? '' : `
       <div class="bottom">
@@ -498,7 +519,12 @@
   // ------------------------------------------------------------ reveal
   function renderReveal(v) {
     const rv = v.reveal;
-    const winners = new Set(rv.winners);
+    if (S.revealing === rv.seq) {
+      patch(`${header(v, rv.sudden ? 'Sudden death' : `Round ${rv.round}`)}<div class="revealing">Revealing hands...</div>`);
+      bind({});
+      return;
+    }
+    const winners = new Set(rv.roundOver && rv.roundWinners ? rv.roundWinners : rv.winners);
     const nameOf = (id) => (v.players.find((p) => p.id === id) || {}).name || '';
     // "You win", "Ana wins", "Ana & Ben win"
     const who = (ids) => (ids.length === 1 && ids[0] === v.you && S.mode !== 'local' ? 'You win'
@@ -507,6 +533,9 @@
     const leadLine = leadIds.length > 1 ? `${esc(leadIds.map(nameOf).join(' & '))} are level`
       : leadIds[0] === v.you && S.mode !== 'local' ? 'You lead' : `${esc(nameOf(leadIds[0]))} leads`;
     const totals = `Best total after ${rv.need} hand${rv.need > 1 ? 's' : ''} takes the round.`;
+    const st = S.stage[rv.seq];
+    const done = !st || st.done;
+    const hiddenRow = (i) => !done && i < rv.results.length - st.shown;
     let head, sub = '';
     if (v.winners.length) { head = `${who(v.winners)} the game`; sub = ''; }
     else if (rv.suddenNext) {
@@ -516,12 +545,12 @@
     else { head = `${leadLine} after hand ${rv.hand} of ${rv.need}`; sub = totals; }
     patch(`
       ${header(v, rv.sudden ? 'Sudden death' : `Round ${rv.round}`)}
-      ${scoreboardHTML(v)}
-      <div class="winline">${head}</div>
-      ${sub ? `<p class="tag">${sub}</p>` : ''}
+      ${done ? scoreboardHTML(v) : ''}
+      <div class="winline">${done ? head : rv.roundOver ? `Round ${rv.round} results` : `Hand ${rv.hand} results`}</div>
+      ${done && sub ? `<p class="tag">${sub}</p>` : ''}
       <div class="results">${rv.results.map((r, i) => `
-        <div class="res ${winners.has(r.id) ? 'win' : ''}">
-          <div class="rh"><span class="rank">#${i + 1}</span><b>${esc(r.name)}</b>${rv.need > 1 ? `<span class="rw">+${fmt(r.score)}</span>` : ''}<span class="rs">${fmt(r.total)}</span></div>
+        <div class="res ${done && winners.has(r.id) ? 'win' : ''} ${hiddenRow(i) ? 'unseen' : ''}">
+          <div class="rh">${avatar(r.avatar || avatarOf(v, r.id), (i > 0 && S.crushed[rv.seq] >= i ? 'smashed' : '') + (done && r.id === leaderOf(v) ? ' glow' : ''))}<span class="rank">#${i + 1}</span><b>${esc(r.name)}</b>${rv.need > 1 ? `<span class="rw">+${fmt(r.score)}</span>` : ''}<span class="rs">${fmt(r.total)}</span></div>
           ${r.plays.length ? '' : '<div class="dim">Missed this hand</div>'}
           ${r.plays.map((p) => `<div class="rp">
             <div class="rcards">${p.cards.map((c) => cardHTML(c, 'tiny ' + (p.result.scoringIds.includes(c.id) ? '' : 'dim'))).join('')}</div>
@@ -529,8 +558,9 @@
               <span class="chips sm">${fmt(p.result.chips)}</span>×<span class="mult sm">${fmt(p.result.mult)}</span> = <b>${fmt(p.result.total)}</b></div></div>`).join('')}
           ${r.jokers.length ? `<div class="rj">${jokerIcons(r.jokers)}</div>` : ''}
         </div>`).join('')}</div>
-      <div class="actions single">
-        ${v.me.ready ? '<div class="tag">Waiting for other players</div>' : `<button class="btn orange" data-act="cont">${v.winners.length ? 'Continue' : rv.suddenNext ? 'Start sudden death' : rv.roundOver ? 'Rewards' : 'Next hand'}</button>`}
+      ${done ? '' : '<p class="tag">Tap to skip</p>'}
+      <div class="actions single ${done ? '' : 'wait'}">
+        ${v.me.ready ? '<div class="tag">Waiting for other players</div>' + tickerHTML(v) : `<button class="btn orange" data-act="cont">${v.winners.length ? 'Continue' : rv.suddenNext ? 'Start sudden death' : rv.roundOver ? 'Rewards' : 'Next hand'}</button>`}
         ${hostDropButton(v)}
       </div>`);
     bind({
@@ -561,12 +591,13 @@
   function renderDraft(v) {
     const me = v.me;
     const full = me.jokers.length >= Game.MAX_JOKERS;
+    const owns = (o) => o.kind === 'joker' && me.jokers.includes(o.id);
     const offerHTML = (o, i) => {
       if (o.kind === 'joker') {
         const j = R.JOKER_BY_ID[o.id];
-        return `<div class="offer joker-offer r${j.rarity} ${S.pick === i ? 'on' : ''} ${o.owned ? 'owned' : ''}" data-i="${i}">
+        return `<div class="offer joker-offer r${j.rarity} ${S.pick === i ? 'on' : ''} ${owns(o) ? 'owned' : ''}" data-i="${i}">
           ${icon(o.id, 'oe')}<div class="on">${esc(j.name)}</div>
-          <div class="ot">${esc(j.text)}</div><div class="ok">${o.owned ? 'Already yours' : ['', 'Common', 'Uncommon', 'Rare'][j.rarity] + ' joker'}</div></div>`;
+          <div class="ot">${esc(j.text)}</div><div class="ok">${owns(o) ? 'Already yours' : ['', 'Common', 'Uncommon', 'Rare'][j.rarity] + ' joker'}</div></div>`;
       }
       const lvl = me.levels[o.id] || 1;
       const now = R.handValues(o.id, lvl), next = R.handValues(o.id, lvl + 1);
@@ -575,35 +606,115 @@
         <div class="ot">Level up to lvl.${lvl + 1}<br><span class="chips sm">${now.chips}</span>×<span class="mult sm">${now.mult}</span>
         → <span class="chips sm">${next.chips}</span>×<span class="mult sm">${next.mult}</span></div><div class="ok">Hand upgrade</div></div>`;
     };
-    const pickedOffer = S.pick != null && me.offers ? me.offers[S.pick] : null;
-    const needReplace = pickedOffer && pickedOffer.kind === 'joker' && full;
+    if (me.picked || !me.shop) S.shopOpen = false;
+    if (S.shopOpen) return renderShop(v);
+    if (me.gambled || !me.jokers.length) S.gambling = false;
+    let pickedOffer = S.pick != null && me.offers ? me.offers[S.pick] : null;
+    if (pickedOffer && owns(pickedOffer)) { S.pick = null; pickedOffer = null; }
+    const jokerPicked = pickedOffer && pickedOffer.kind === 'joker';
+    const needReplace = jokerPicked && full;
+    // Tapping one of your jokers: gamble it, or swap it for the chosen joker.
+    const tapMode = S.gambling ? 'gamble' : jokerPicked && me.jokers.length ? 'swap' : null;
+    const lg = me.lastGamble;
+    const hint = S.gambling ? 'Tap the joker you want to gamble'
+      : needReplace ? 'Joker slots full. Tap one of yours to swap it out'
+      : tapMode === 'swap' ? 'Take it, or tap one of yours to swap it out' : '';
     patch(`
       ${header(v, 'Rewards')}
       ${scoreboardHTML(v)}
-      ${me.picked ? `<div class="winline">Waiting for other players</div>
+      ${me.picked ? `<div class="winline">Waiting for other players</div>${tickerHTML(v)}
         <div class="jokers">${me.jokers.map((j, i) => jokerHTML(j, '', i)).join('')}</div>` : `
-      <p class="tag">${S.mode === 'local' ? esc((v.players.find((p) => p.id === v.you) || {}).name) + ', pick one' : 'Pick one'}</p>
-      <div class="offers">${me.offers.map(offerHTML).join('')}</div>
-      ${needReplace ? `<p class="tag">Joker slots full. Tap one to replace</p>` : '<h3 class="small-h">Your jokers</h3>'}
-      <div class="jokers ${needReplace ? 'replace' : ''}">${me.jokers.length ? me.jokers.map((j, i) => jokerHTML(j, '', i)).join('') : '<div class="nojk">None yet</div>'}
+      <p class="tag">${S.mode === 'local' ? esc((v.players.find((p) => p.id === v.you) || {}).name) + ', pick one' : 'Pick one'}${me.lastCoins ? ` <span class="coins">+${me.lastCoins} coins this round</span>` : ''}</p>
+      <div class="offers">${me.offers.map(offerHTML).join('')}
+        ${me.shop ? `<div class="offer shop-tile" data-act="shop">${icon('tip_jar', 'oe')}<div class="on">Shop</div>
+          <div class="ot">${me.bought ? 'Bought this round' : 'Buy 1 extra joker or level up'}</div><div class="ok coins">${me.coins} coins</div></div>` : ''}</div>
+      ${lg ? `<p class="tag gambled">Gambled ${esc(R.JOKER_BY_ID[lg.from].name)}, got <b>${esc(R.JOKER_BY_ID[lg.to].name)}</b></p>` : ''}
+      ${hint ? `<p class="tag hint">${hint}</p>` : '<h3 class="small-h">Your jokers</h3>'}
+      <div class="jokers ${tapMode ? 'replace' : ''}">${me.jokers.length ? me.jokers.map((j, i) => jokerHTML(j, '', i)).join('') : '<div class="nojk">None yet</div>'}
         <div class="jcount">${me.jokers.length}/${Game.MAX_JOKERS}</div></div>
+      <div class="actions two">
+        <button class="btn ghost small" data-act="reroll" ${me.rerolled ? 'disabled' : ''}>${me.rerolled ? 'Rerolled' : 'Reroll choices'}</button>
+        <button class="btn ghost small ${S.gambling ? 'on' : ''}" data-act="gamble" ${me.gambled || !me.jokers.length ? 'disabled' : ''}>${me.gambled ? 'Gambled' : S.gambling ? 'Cancel gamble' : 'Gamble a joker'}</button>
+      </div>
       <div class="actions">
         <button class="btn ghost" data-act="skip">Skip</button>
         <button class="btn orange" data-act="take" ${pickedOffer && !needReplace ? '' : 'disabled'}>Take it</button>
       </div>`}
       <div class="actions single">${hostDropButton(v)}</div>`);
     bind({
-      offer(el) { S.pick = Number(el.dataset.i); render(); },
-      replaceJoker: needReplace ? (el) => {
+      offer(el) { S.gambling = false; S.pick = Number(el.dataset.i); render(); },
+      replaceJoker: tapMode ? (el) => {
         const old = R.JOKER_BY_ID[el.dataset.joker];
-        if (confirm(`Swap out ${old.name} for ${R.JOKER_BY_ID[pickedOffer.id].name}?`)) {
-          act({ t: 'pick', index: S.pick, replace: Number(el.dataset.i) });
+        const i = Number(el.dataset.i);
+        if (tapMode === 'gamble') {
+          if (confirm(`Gamble ${old.name}? It turns into a random joker. Could be better, could be worse.`)) { S.gambling = false; act({ t: 'gamble', index: i }); }
+        } else if (confirm(`Swap out ${old.name} for ${R.JOKER_BY_ID[pickedOffer.id].name}?`)) {
+          act({ t: 'pick', index: S.pick, replace: i });
         }
       } : null,
+      reroll() { S.pick = null; S.gambling = false; act({ t: 'reroll' }); },
+      shop() { S.shopOpen = true; S.shopPick = null; S.pick = null; S.gambling = false; render(); },
+      gamble() { S.gambling = !S.gambling; if (S.gambling) S.pick = null; render(); },
       skipoff: skipOffline,
-      skip() { act({ t: 'pick', index: -1 }); },
-      take() { act({ t: 'pick', index: S.pick }); },
+      skip() { if (shopNudge()) act({ t: 'pick', index: -1 }); },
+      take() { if (shopNudge()) act({ t: 'pick', index: S.pick }); },
       drop: dropOffline,
+    });
+    // Picking ends your turn, so check before leaving coins unspent.
+    function shopNudge() {
+      const cheapest = me.shop ? Math.min(...me.shop.map((it) => it.price)) : Infinity;
+      if (me.bought || me.coins < cheapest) return true;
+      return confirm(`You have ${me.coins} coins and haven't used the shop. Finish without buying?`);
+    }
+  }
+
+  function renderShop(v) {
+    const me = v.me;
+    const full = me.jokers.length >= Game.MAX_JOKERS;
+    const sel = S.shopPick != null ? me.shop[S.shopPick] : null;
+    const owns = (it) => it.kind === 'joker' && me.jokers.includes(it.id);
+    const canBuy = (it) => !me.bought && !it.sold && !owns(it) && me.coins >= it.price;
+    const itemHTML = (it, i) => {
+      const cls = `offer ${S.shopPick === i ? 'on' : ''} ${canBuy(it) ? '' : 'owned'}`;
+      const price = `<div class="ok coins">${it.sold ? 'Bought' : owns(it) ? 'Already yours' : me.coins < it.price ? `${it.price} coins. Need ${it.price - me.coins} more` : it.price + ' coins'}</div>`;
+      if (it.kind === 'joker') {
+        const j = R.JOKER_BY_ID[it.id];
+        return `<div class="${cls} r${j.rarity}" data-i="${i}">${icon(it.id, 'oe')}<div class="on">${esc(j.name)}</div><div class="ot">${esc(j.text)}</div>${price}</div>`;
+      }
+      const lvl = me.levels[it.id] || 1;
+      const now = R.handValues(it.id, lvl), next = R.handValues(it.id, lvl + 1);
+      return `<div class="${cls}" data-i="${i}">${icon('level_up', 'oe')}<div class="on">${R.HAND_BY_ID[it.id].name}</div>
+        <div class="ot">Level up to lvl.${lvl + 1}<br><span class="chips sm">${now.chips}</span>×<span class="mult sm">${now.mult}</span>
+        → <span class="chips sm">${next.chips}</span>×<span class="mult sm">${next.mult}</span></div>${price}</div>`;
+    };
+    const selJoker = sel && sel.kind === 'joker';
+    const needReplace = selJoker && full;
+    const hint = needReplace ? 'Joker slots full. Tap one of yours to swap it out'
+      : selJoker && me.jokers.length ? 'Buy it, or tap one of yours to swap it out' : '';
+    patch(`
+      ${header(v, 'Shop')}
+      <div class="winline coins">${me.coins} coins</div>
+      <p class="tag">${me.bought ? 'You have bought your extra item this round.' : 'Buy one extra item this round. You still get your free pick after.'}</p>
+      <div class="offers">${me.shop.map(itemHTML).join('')}</div>
+      ${hint ? `<p class="tag hint">${hint}</p>` : '<h3 class="small-h">Your jokers</h3>'}
+      <div class="jokers ${selJoker && me.jokers.length ? 'replace' : ''}">${me.jokers.length ? me.jokers.map((j, i) => jokerHTML(j, '', i)).join('') : '<div class="nojk">None yet</div>'}
+        <div class="jcount">${me.jokers.length}/${Game.MAX_JOKERS}</div></div>
+      <button class="btn ghost small" data-act="shopReroll" ${me.bought || me.coins < me.shopRerollCost ? 'disabled' : ''}>Reroll shop (${me.shopRerollCost} coins)</button>
+      <div class="actions">
+        <button class="btn ghost" data-act="back">Back</button>
+        <button class="btn orange" data-act="buy" ${sel && canBuy(sel) && !needReplace ? '' : 'disabled'}>Buy</button>
+      </div>`);
+    bind({
+      offer(el) { const i = Number(el.dataset.i); if (canBuy(me.shop[i])) { S.shopPick = i; render(); } },
+      replaceJoker: selJoker && me.jokers.length && canBuy(sel) ? (el) => {
+        const old = R.JOKER_BY_ID[el.dataset.joker];
+        if (confirm(`Buy ${R.JOKER_BY_ID[sel.id].name} for ${sel.price} coins and swap out ${old.name}?`)) {
+          act({ t: 'buy', index: S.shopPick, replace: Number(el.dataset.i) }); S.shopPick = null; S.shopOpen = false;
+        }
+      } : null,
+      back() { S.shopOpen = false; S.shopPick = null; render(); },
+      shopReroll() { S.shopPick = null; act({ t: 'shopReroll' }); },
+      buy() { act({ t: 'buy', index: S.shopPick }); S.shopPick = null; S.shopOpen = false; },
     });
   }
 
@@ -708,6 +819,7 @@
       cover.innerHTML = `<div class="fxbox">
         <img class="spin-slow" src="assets/cards/card_back.png" alt="">
         <div class="fxwho">Pass the phone to</div>
+        ${avatar(p.avatar, 'big')}
         <div class="fxhand">${esc(p.name)}</div>
         <p class="tag">Time to ${what}.</p>
         <button class="btn orange">I'm ${esc(p.name)}, show my cards</button></div>`;
@@ -717,6 +829,9 @@
         S.passing = false;
         S.myId = p.id;
         S.fresh = true;
+        S.pick = null;
+        S.gambling = false;
+        S.shopOpen = false;
         S.selected = [];
         onView(g.viewFor(p.id));
         resolve();
@@ -733,7 +848,7 @@
       <div class="over">
         <div class="trophy">${icon('champion', 'big')}</div>
         <h2>${w.id === v.you && S.mode !== 'local' ? 'You win!' : esc(w.name) + ' wins!'}</h2>
-        <ol class="final">${ranked.map((p) => `<li class="${p.id === w.id ? 'win' : ''}"><b>${esc(p.name)}</b><span>${p.points} ${p.points === 1 ? 'pt' : 'pts'}</span>
+        <ol class="final">${ranked.map((p) => `<li class="${p.id === w.id ? 'win' : ''}">${avatar(p.avatar, 'sm' + (p.id === w.id ? ' glow' : ''))}<b>${esc(p.name)}</b><span>${p.points} ${p.points === 1 ? 'pt' : 'pts'}</span>
           <span class="rj">${jokerIcons(p.jokers)}</span></li>`).join('')}</ol>
         ${S.mode === 'local' ? '<button class="btn orange" data-act="again">Play again</button><button class="btn ghost" data-act="home">Change players</button>'
           : v.you === v.hostId ? '<button class="btn orange" data-act="again">Back to lobby</button>' : '<p class="tag">Waiting for host</p>'}
@@ -848,6 +963,117 @@
     fx.innerHTML = '';
   }
 
+  // Results come in from last place up: 4th, 3rd, 2nd, then 1st crashes down.
+  let skipStage = false;
+  app.addEventListener('click', () => { if (Object.values(S.stage).some((x) => x && !x.done)) skipStage = true; });
+  async function slowReveal(rv) {
+    const n = rv.results.length;
+    const onScreen = () => S.view && S.view.phase === 'reveal' && S.view.reveal && S.view.reveal.seq === rv.seq;
+    if (!onScreen() || n < 2) { S.stage[rv.seq] = { shown: n, done: true }; render(); return; }
+    skipStage = false;
+    const st = S.stage[rv.seq] = { shown: 0, done: false };
+    for (let k = 1; k <= n; k++) {
+      st.shown = k;
+      render();
+      if (!onScreen()) break;
+      if (!skipStage) await sleep(k === n - 1 ? 1100 : 750); // a longer pause before 1st
+    }
+    if (onScreen() && !skipStage) await crush(rv);
+    else S.crushed[rv.seq] = rv.roundOver ? n - 1 : 1;
+    st.done = true;
+    render();
+  }
+
+  // The top spot's avatar drops onto the one below it. At the end of a round
+  // it smashes through all of them.
+  async function crush(rv) {
+    const n = rv.roundOver ? rv.results.length - 1 : 1;
+    if (S.view.phase !== 'reveal' || !S.view.reveal || S.view.reveal.seq !== rv.seq || n < 1) { S.crushed[rv.seq] = n; return; }
+    const avs = [...app.querySelectorAll('.results .res .av')];
+    if (avs.length < 2) return;
+    const top = avs[0];
+    const r0 = top.getBoundingClientRect();
+    const ghost = top.cloneNode(true);
+    ghost.classList.add('ghost');
+    Object.assign(ghost.style, { left: r0.left + 'px', top: r0.top + 'px', width: r0.width + 'px', height: r0.height + 'px' });
+    document.body.appendChild(ghost);
+    top.style.visibility = 'hidden';
+    let y = 0;
+    try {
+      for (let i = 1; i <= n && i < avs.length; i++) {
+        const t = avs[i].getBoundingClientRect();
+        const to = t.top - r0.top - t.height * 0.35;
+        await ghost.animate([
+          { transform: `translateY(${y}px)` },
+          { transform: `translateY(${y - 40}px)`, offset: 0.35 },
+          { transform: `translateY(${to}px)` },
+        ], { duration: 420, easing: 'ease-in', fill: 'forwards' }).finished;
+        avs[i].classList.add('smashed');
+        const row = avs[i].closest('.res');
+        if (row) row.animate([{ transform: 'translate(0,0)' }, { transform: 'translate(-6px,3px)' }, { transform: 'translate(5px,-2px)' }, { transform: 'translate(0,0)' }], { duration: 180 });
+        y = to;
+        await sleep(120);
+      }
+      await ghost.animate([{ transform: `translateY(${y}px)` }, { transform: 'translateY(0)' }], { duration: 350, easing: 'ease-out', fill: 'forwards' }).finished;
+    } catch (e) { /* screen changed mid animation */ }
+    ghost.remove();
+    top.style.visibility = '';
+    S.crushed[rv.seq] = n;
+  }
+
+  // Things to read while waiting on other players. Picked by the clock, so
+  // every redraw shows the same line and it moves on every few seconds.
+  const TIPS = [
+    'Jokers that add Mult are worth more once you have lots of Chips, and the other way round.',
+    'x Mult jokers kick in last, after every + bonus.',
+    'Discards last the whole round. Spend them early to chase a Flush or Straight.',
+    'Cards you keep carry over to your next hand in the round.',
+    'A bad build? Gamble a joker or reroll your choices on the rewards screen.',
+    'Coins add up all game. Rare jokers take a few rounds of saving.',
+    'You can swap a joker for a new one every round, even with free slots.',
+    'Levelling up the hand you play most is a safe pick.',
+    'Pocket Watch loves unused discards. Play fast and keep them.',
+    'Tap a joker to see what it does. Tap a hand in Poker hands to see an example.',
+    'Pebble wants small hands. Cannonball wants all 5 cards.',
+    'The round goes to the best total, not the best single hand.',
+  ];
+  function tickerItems(v) {
+    const items = TIPS.map((t) => ['Tip', t]);
+    (v.big || []).forEach((b, i) => items.push([i === 0 ? 'Biggest hand' : 'Big hand',
+      `${b.name}: ${R.HAND_BY_ID[b.hand] ? R.HAND_BY_ID[b.hand].name : ''} for ${fmt(b.score)} in round ${b.round}`]));
+    v.players.filter((p) => p.id !== v.you && p.jokers && p.jokers.length).forEach((p) => items.push(['Build',
+      `${p.name} has ${p.jokers.map((j) => R.JOKER_BY_ID[j] ? R.JOKER_BY_ID[j].name : j).join(', ')}`]));
+    const lead = leaderOf(v);
+    const need = v.settings && v.settings.target;
+    v.players.forEach((p) => {
+      if (need && p.points === need - 1) items.push(['Watch out', `${p.name} is one point from winning`]);
+      else if (p.id === lead) items.push(['Leader', `${p.name} is out in front on ${p.points} point${p.points === 1 ? '' : 's'}`]);
+    });
+    return items;
+  }
+  function tickerHTML(v) {
+    const items = tickerItems(v);
+    if (!items.length) return '';
+    // mix tips in with game news: news first when there is any
+    const news = items.filter((x) => x[0] !== 'Tip');
+    const tips = items.filter((x) => x[0] === 'Tip');
+    const order = [];
+    for (let i = 0; i < Math.max(news.length, tips.length); i++) { if (news[i]) order.push(news[i]); if (tips[i]) order.push(tips[i]); }
+    const [k, t] = order[Math.floor(Date.now() / 5000) % order.length];
+    return `<div class="ticker box" data-id="ticker"><b>${esc(k)}</b><span>${esc(t)}</span></div>`;
+  }
+  setInterval(() => {
+    const el = app.querySelector('.ticker');
+    if (!el || !S.view) return;
+    const tmp = document.createElement('div');
+    tmp.innerHTML = tickerHTML(S.view);
+    const n = tmp.firstElementChild;
+    if (n && n.innerHTML !== el.innerHTML) {
+      el.innerHTML = n.innerHTML;
+      el.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 250 });
+    }
+  }, 1000);
+
   function confetti() {
     if (document.querySelector('.confetti')) return;
     const box = document.createElement('div');
@@ -879,16 +1105,52 @@
   }
   modal.addEventListener('click', (e) => { if (e.target === modal) modal.hidden = true; });
 
+  // What each poker hand looks like. Shown when you tap a hand in the list.
+  const HAND_EXAMPLES = {
+    straight_flush: [[[5, 'H'], [6, 'H'], [7, 'H'], [8, 'H'], [9, 'H']], '5 cards in a row, all the same suit.'],
+    four: [[[13, 'S'], [13, 'H'], [13, 'C'], [13, 'D']], '4 cards of the same rank.'],
+    full_house: [[[12, 'S'], [12, 'H'], [12, 'D'], [7, 'C'], [7, 'S']], 'Three of a Kind plus a Pair.'],
+    flush: [[[14, 'C'], [11, 'C'], [8, 'C'], [5, 'C'], [2, 'C']], '5 cards of the same suit, in any order.'],
+    straight: [[[4, 'S'], [5, 'H'], [6, 'C'], [7, 'D'], [8, 'S']], '5 ranks in a row, any suits. A can go high (10 J Q K A) or low (A 2 3 4 5).'],
+    three: [[[9, 'S'], [9, 'H'], [9, 'D']], '3 cards of the same rank.'],
+    two_pair: [[[11, 'S'], [11, 'D'], [4, 'H'], [4, 'C']], '2 different Pairs.'],
+    pair: [[[14, 'S'], [14, 'H']], '2 cards of the same rank.'],
+    high: [[[13, 'D']], 'None of the above. Only your highest card scores.'],
+  };
+  function handRows(rowFn, cols) {
+    return R.HANDS.map((h) => {
+      const [ex, text] = HAND_EXAMPLES[h.id];
+      return `<tr data-h="${h.id}">${rowFn(h)}</tr>
+        <tr class="hex" hidden><td colspan="${cols}"><div class="tcards">${ex.map(([r, su]) => cardHTML({ r, s: su, id: -1 }, 'tiny')).join('')}</div>${text}</td></tr>`;
+    }).join('');
+  }
+  // Tap a hand to show or hide its example.
+  document.getElementById('modal').addEventListener('click', (e) => {
+    const row = e.target.closest('tr[data-h]');
+    if (!row) return;
+    const ex = row.nextElementSibling;
+    if (ex && ex.classList.contains('hex')) ex.hidden = !ex.hidden;
+  });
+
+  function showAvatarPicker(taken, onPick) {
+    modal.hidden = false;
+    modal.innerHTML = `<div class="mbox avbox"><h2>Pick your avatar</h2><p class="tag">${Game.AVATARS.length} to choose from. Scroll for more</p><div class="avscroll"><div class="avgrid">${Game.AVATARS.map((a) =>
+      `<button class="avpick ${taken.includes(a) ? 'taken' : ''}" data-av="${a}" ${taken.includes(a) ? 'disabled' : ''}>${avatar(a)}</button>`).join('')}</div></div>
+      <div class="mbtns"><button class="btn orange" data-close>Back</button></div></div>`;
+    modal.querySelector('[data-close]').onclick = () => { modal.hidden = true; };
+    modal.querySelectorAll('[data-av]').forEach((el) => { el.onclick = () => { modal.hidden = true; onPick(el.dataset.av); }; });
+  }
+
   function showHandsTable() {
     const me = S.view && S.view.me;
-    const rows = R.HANDS.map((h) => {
+    const rows = handRows((h) => {
       const lvl = (me && me.levels[h.id]) || 1;
       const hv = R.handValues(h.id, lvl);
-      return `<tr><td><span class="lvl">lvl.${lvl}</span></td><td class="hn">${h.name}</td>
+      return `<td><span class="lvl">lvl.${lvl}</span></td><td class="hn">${h.name}</td>
         <td><span class="chips sm">${hv.chips}</span>×<span class="mult sm">${hv.mult}</span></td>
-        <td class="cnt"># ${(me && me.handCounts[h.id]) || 0}</td></tr>`;
-    }).join('');
-    showModal(`<h2>Poker hands</h2><table class="htable">${rows}</table>
+        <td class="cnt"># ${(me && me.handCounts[h.id]) || 0}</td>`;
+    }, 4);
+    showModal(`<h2>Poker hands</h2><p class="tag">Tap a hand to see what it looks like</p><table class="htable">${rows}</table>
       <p class="tag">Score = (hand chips + card chips) x mult<br>2-10 = face value, J Q K = 10, A = 11</p>`);
   }
 
@@ -908,8 +1170,8 @@
         ${cards([[13, 'S'], [13, 'H']])}
         <p>Pair of Kings: <span class="chips sm">10 + 10 + 10</span> x <span class="mult sm">2</span> = <b>60</b></p>
         <p>Cards that aren't part of the hand don't score.</p>`],
-      ['Poker hands', `<table class="htable">${R.HANDS.map((h) => `<tr><td class="hn">${h.name}</td>
-        <td><span class="chips sm">${h.chips}</span>x<span class="mult sm">${h.mult}</span></td></tr>`).join('')}</table>
+      ['Poker hands', `<p>Tap a hand to see what it looks like.</p><table class="htable">${handRows((h) => `<td class="hn">${h.name}</td>
+        <td><span class="chips sm">${h.chips}</span>x<span class="mult sm">${h.mult}</span></td>`, 2)}</table>
         <p>Straights and flushes need all 5 cards. Tap <b>Info</b> in game to see this list.</p>`],
       ['Jokers', `<div class="tjokers">${jokerHTML('tip_jar')}${jokerHTML('wildfire')}</div>
         <p>Jokers boost every hand you play. You can hold 5.</p>
@@ -920,6 +1182,9 @@
         <p>A round is <b>${set.hands}</b> hand${set.hands > 1 ? 's' : ''}. Your scores add up over the round. Highest total takes the round and gets a point. A tie gives everyone tied a point.</p>
         <p>Your cards carry over between hands. A new round gives everyone a fresh deck and resets the totals.</p>
         <p>After each round everyone gets 3 random rewards and picks one: a joker, or a level up that makes a poker hand score more.</p>
+        <p>Don't like your jokers? Each round you can swap one for the joker on offer, reroll your 3 choices once, and gamble one joker once to turn it into a random one.</p>
+        <p>You also earn coins every round: 500 for 1st, 450 for 2nd, 400 for 3rd, 350 for 4th. Coins add up over the game. Spend them in the Shop, the 4th tile on the rewards screen, on one extra joker or level up per round.</p>
+        <p>Shop prices: level up 500, common joker 800, uncommon 1,200, rare 1,800. Rerolling the shop costs 150, then 50 more each time that round.</p>
         <p>First to <b>${set.target}</b> round${set.target > 1 ? 's' : ''} wins the game.</p>
         <p>If two or more players get there together, they play sudden death: one hand between just them, repeated until one wins.</p>`],
       ['Staying connected', `<p>The host's phone runs the game. Host: keep the game open and the screen on.</p>

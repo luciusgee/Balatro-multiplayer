@@ -333,3 +333,51 @@ label { display: block; color: var(--dim); margin: 8px 0; text-transform: upperc
 /* discards left, shown on the button */
 .btn.disc { display: flex; flex-direction: column; align-items: center; line-height: 1; padding-top: 8px; padding-bottom: 6px; }
 .btn.disc small { font-size: 14px; margin-top: 4px; color: #fff; }
+
+/* rewards: reroll and gamble */
+.actions.two { grid-template-columns: 1fr 1fr; }
+.btn.on { outline: 3px solid var(--gold); }
+.tag.gambled b { color: var(--gold); }
+.tag.hint { color: var(--gold); }
+
+/* reveal: nothing shown until the hands have played out */
+.revealing { text-align: center; color: var(--dim); margin-top: 40px; }
+
+/* poker hands: tap a row for an example */
+.htable tr[data-h] { cursor: pointer; }
+.htable tr.hex td { background: #e9ecea; text-align: center; white-space: normal; font-size: 13px; }
+.htable tr.hex .tcards { justify-content: center; margin: 4px 0; }
+.coins { color: var(--gold) !important; }
+.shop-tile { border-color: var(--gold); }
+
+/* avatars */
+.av { display: inline-flex; align-items: center; justify-content: center; width: 40px; height: 40px; background: var(--bg2); border: var(--px) solid var(--ink); flex: none; transform-origin: 50% 100%; transition: transform .12s steps(2), filter .12s; }
+.av img { width: 80%; height: 80%; image-rendering: pixelated; }
+.av.xs { width: 20px; height: 20px; border-width: 2px; margin-right: 4px; vertical-align: -4px; }
+.av.sm { width: 30px; height: 30px; margin-right: 8px; vertical-align: middle; }
+.av.big { width: 72px; height: 72px; margin: 6px auto; display: flex; }
+.av.smashed { transform: scaleY(.55) scaleX(1.15); filter: grayscale(1) brightness(.9); }
+.av.ghost { position: fixed; z-index: 15; margin: 0; pointer-events: none; }
+.rh .av { margin-right: 2px; }
+.plist li { display: flex; align-items: center; gap: 4px; }
+.plist li .change { margin-left: auto; font-size: 12px; color: var(--gold); }
+.plist li[data-act] { cursor: pointer; }
+.avgrid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0; }
+.avpick { background: none; border: 0; padding: 0; cursor: pointer; display: flex; justify-content: center; }
+.avpick .av { width: 56px; height: 56px; }
+.avpick.taken { opacity: .3; }
+
+/* slow reveal: rows wait their turn */
+.res.unseen { visibility: hidden; }
+.res { transition: opacity .2s; }
+.actions.wait { visibility: hidden; pointer-events: none; }
+.av.glow { border-color: var(--gold); animation: glow 1.2s steps(4) infinite alternate; }
+@keyframes glow { from { box-shadow: 0 0 0 2px var(--gold), 0 0 6px 2px rgba(255, 200, 60, .5); } to { box-shadow: 0 0 0 2px var(--gold), 0 0 16px 6px rgba(255, 200, 60, .9); } }
+@media (prefers-reduced-motion: reduce) { .av.glow { animation: none; box-shadow: 0 0 0 2px var(--gold), 0 0 10px 3px rgba(255, 200, 60, .7); } }
+.avscroll { max-height: 52vh; overflow-y: auto; -webkit-overflow-scrolling: touch; position: relative; padding-right: 4px; margin: 6px 0;
+  -webkit-mask-image: linear-gradient(#000 85%, transparent); mask-image: linear-gradient(#000 85%, transparent); }
+.avscroll::-webkit-scrollbar { width: 6px; }
+.avscroll::-webkit-scrollbar-thumb { background: var(--gold); }
+.avscroll .avgrid { margin: 0 0 40px; }
+.ticker { margin: 10px 0; padding: 10px 12px; min-height: 64px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 1.45; }
+.ticker b { color: var(--gold); font-size: 11px; text-transform: uppercase; }

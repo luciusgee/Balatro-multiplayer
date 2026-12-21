@@ -99,7 +99,7 @@ assert.equal(g.phase, 'draft');
 pj.offers = [{ kind: 'joker', id: 'wildfire' }, { kind: 'level', id: 'flush' }, { kind: 'joker', id: 'glass_cannon' }];
 assert.ok(g.act(J, { t: 'pick', index: 0 }), 'needs replace when full');
 assert.equal(g.act(J, { t: 'pick', index: 0, replace: 1 }), null);
-assert.deepEqual(pj.jokers, ['tip_jar', 'ruby', 'clover', 'pebble', 'wildfire']);
+assert.deepEqual(pj.jokers, ['tip_jar', 'wildfire', 'ruby', 'clover', 'pebble']);
 assert.equal(g.phase, 'play');
 playAll(g, J); g.act(J, { t: 'continue' });
 pj.offers = [{ kind: 'level', id: 'flush' }];
@@ -320,4 +320,88 @@ console.log('flow: all pass');
   assert.equal(new Set(ids).size, 8);
   ids.forEach((id) => assert.ok(!A.deck.some((c) => c.id === id), 'held cards not in the new deck'));
 }
+
+// --- swap any time, reroll once, gamble once; others' totals hidden in play
+{
+  const g = new Game({ rnd });
+  const a = g.join('A').id, b = g.join('B').id;
+  g.act(a, { t: 'settings', settings: { target: 9, hands: 1, discards: 3 } });
+  g.act(a, { t: 'start' });
+  const A = g.player(a);
+  g.act(a, { t: 'play', ids: [A.hand[0].id] });
+  assert.equal(g.viewFor(b).players.find((p) => p.id === a).roundScore, null, 'A total hidden from B during play');
+  assert.ok(g.viewFor(a).players.find((p) => p.id === a).roundScore > 0, 'A sees own total');
+  g.act(b, { t: 'play', ids: [g.player(b).hand[0].id] });
+  assert.ok(g.viewFor(b).players.find((p) => p.id === a).roundScore > 0, 'shown at reveal');
+  g.act(a, { t: 'continue' }); g.act(b, { t: 'continue' });
+  assert.equal(g.phase, 'draft');
+  A.jokers = ['ruby', 'tip_jar'];
+  A.offers = [{ kind: 'joker', id: 'wildfire' }, { kind: 'joker', id: 'ruby' }, { kind: 'level', id: 'pair' }];
+  assert.equal(g.act(a, { t: 'pick', index: 1 }), 'You already have that joker');
+  // reroll once
+  assert.equal(g.act(a, { t: 'reroll' }), null);
+  assert.equal(g.act(a, { t: 'reroll' }), 'Already rerolled this round');
+  A.offers.forEach((o) => assert.ok(o.kind !== 'joker' || !A.jokers.includes(o.id)));
+  // gamble once
+  assert.equal(g.act(a, { t: 'gamble', index: 5 }), 'Pick one of your jokers');
+  assert.equal(g.act(a, { t: 'gamble', index: 0 }), null);
+  assert.notEqual(A.jokers[0], 'ruby');
+  assert.equal(new Set(A.jokers).size, 2, 'gamble never gives a duplicate');
+  assert.equal(A.lastGamble.from, 'ruby');
+  assert.equal(g.act(a, { t: 'gamble', index: 1 }), 'Already gambled this round');
+  // swap with free slots
+  A.offers = [{ kind: 'joker', id: 'glass_cannon' }, { kind: 'level', id: 'pair' }, { kind: 'level', id: 'flush' }];
+  if (A.jokers.includes('glass_cannon')) A.offers[0].id = 'pebble';
+  const newId = A.offers[0].id;
+  assert.equal(g.act(a, { t: 'pick', index: 0, replace: 1 }), null);
+  assert.equal(A.jokers.length, 2, 'swapped, not added');
+  assert.equal(A.jokers[1], newId);
+  g.act(b, { t: 'pick', index: -1 });
+  assert.equal(g.phase, 'play');
+  // next round: reroll and gamble available again
+  g.act(a, { t: 'play', ids: [A.hand[0].id] }); g.act(b, { t: 'play', ids: [g.player(b).hand[0].id] });
+  g.act(a, { t: 'continue' }); g.act(b, { t: 'continue' });
+  if (g.phase === 'draft') { assert.equal(A.rerolled, false); assert.equal(A.gambled, false); assert.equal(g.act(a, { t: 'reroll' }), null); }
+}
+
+// --- coins and shop
+{
+  const g = new Game({ rnd });
+  const ids = ['A', 'B', 'C', 'D'].map((n) => g.join(n).id);
+  g.act(ids[0], { t: 'settings', settings: { target: 9, hands: 1, discards: 3 } });
+  g.act(ids[0], { t: 'start' });
+  ids.forEach((id, k) => { const p = g.player(id); g.act(id, { t: 'play', ids: p.hand.slice(0, k + 1).map((c) => c.id) }); });
+  const coins = ids.map((id) => g.player(id).coins);
+  const totals = ids.map((id) => g.player(id).roundScore);
+  ids.forEach((id, i) => {
+    const place = totals.filter((t) => t > totals[i]).length;
+    assert.equal(coins[i], [500, 450, 400, 350][place], 'coins by place');
+  });
+  ids.forEach((id) => g.act(id, { t: 'continue' }));
+  assert.equal(g.phase, 'draft');
+  const P = g.player(ids[0]);
+  assert.equal(P.shop.length, 4);
+  assert.equal(P.shop.filter((x) => x.kind === 'joker').length, 2);
+  assert.equal(P.shop.filter((x) => x.kind === 'level').length, 2);
+  P.coins = 1000;
+  assert.equal(g.act(ids[0], { t: 'shopReroll' }), null);
+  assert.equal(P.coins, 850);
+  assert.equal(g.act(ids[0], { t: 'shopReroll' }), null);
+  assert.equal(P.coins, 650, 'second reroll costs 200');
+  P.coins = 1000;
+  const lv = P.shop.findIndex((x) => x.kind === 'level');
+  const hid = P.shop[lv].id;
+  assert.equal(g.act(ids[0], { t: 'buy', index: lv }), null);
+  assert.equal(P.coins, 500);
+  assert.equal(P.levels[hid], 2);
+  assert.equal(g.act(ids[0], { t: 'buy', index: 0 }), 'You can buy one thing per round');
+  // still gets the free pick, and coins carry over
+  assert.equal(g.act(ids[0], { t: 'pick', index: -1 }), null);
+  const Q = g.player(ids[1]); Q.coins = 100;
+  assert.equal(g.act(ids[1], { t: 'buy', index: 0 }), 'Not enough coins');
+  ids.slice(1).forEach((id) => g.act(id, { t: 'pick', index: -1 }));
+  assert.equal(g.phase, 'play');
+  assert.equal(P.coins, 500, 'coins kept across rounds');
+}
+console.log('reroll/gamble/swap/shop ok');
 console.log('sudden death + rewards + dropouts + 3-hand rounds: all pass');

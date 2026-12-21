@@ -13,6 +13,7 @@ function check(g) {
     assert.ok(p.jokers.length <= 5, 'too many jokers');
     assert.equal(new Set(p.jokers).size, p.jokers.length, 'duplicate joker');
     assert.ok(p.points >= 0);
+    assert.ok((p.coins || 0) >= 0, 'coins never negative');
     if (g.phase === 'play') {
       assert.ok(p.hand.length <= 8);
       assert.ok(p.handsLeft >= 0 && p.handsLeft <= 1 && p.discardsLeft >= 0 && p.discardsLeft <= g.settings.discards);
@@ -54,9 +55,12 @@ for (let n = 0; n < 1500; n++) {
       if (p.discardsLeft > 0 && rnd() < 0.3) assert.equal(g.act(p.id, { t: 'discard', ids: cards }), null);
       else assert.equal(g.act(p.id, { t: 'play', ids: cards }), null);
     } else if (g.phase === 'reveal') g.act(p.id, { t: 'continue' });
-    else if (g.phase === 'draft' && !p.picked) {
-      const i = rnd() < 0.2 ? -1 : p.offers.findIndex((o) => !o.owned);
-      assert.equal(g.act(p.id, { t: 'pick', index: i, replace: Math.floor(rnd() * 5) }), null);
+    else if (g.phase === 'draft' && !p.picked && rnd() < 0.3) {
+      // reroll or gamble sometimes; refused when used up
+      const r2 = rnd(); if (r2 < 0.33) g.act(p.id, { t: 'reroll' }); else if (r2 < 0.66) g.act(p.id, { t: 'gamble', index: Math.floor(rnd() * 5) }); else if (r2 < 0.8) g.act(p.id, { t: 'shopReroll' }); else g.act(p.id, { t: 'buy', index: Math.floor(rnd() * 4), replace: rnd() < 0.5 ? Math.floor(rnd() * 5) : undefined });
+    } else if (g.phase === 'draft' && !p.picked) {
+      const i = rnd() < 0.2 ? -1 : p.offers.findIndex((o) => o.kind !== 'joker' || !p.jokers.includes(o.id));
+      assert.equal(g.act(p.id, { t: 'pick', index: i, replace: rnd() < 0.5 ? Math.floor(rnd() * 5) : undefined }) === null || p.jokers.length >= 5, true);
     } else {
       // junk actions must be refused without breaking anything
       g.act(p.id, pick([{ t: 'play', ids: [999] }, { t: 'pick', index: 7 }, { t: 'start' }, { t: 'again' }, { t: 'bogus' }, { t: 'discard', ids: [] }]));

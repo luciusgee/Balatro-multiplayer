@@ -204,6 +204,14 @@
   function round2(n) { return Math.round(n * 100) / 100; }
 
   // Offers in the draft between rounds: jokers and hand level-ups.
+  // A random joker you don't own, rarer ones less often.
+  function randomJoker(owned, rnd) {
+    rnd = rnd || Math.random;
+    const weighted = [];
+    for (const j of JOKERS) if (!owned.includes(j.id)) for (let i = 0; i < (j.rarity === 1 ? 4 : j.rarity === 2 ? 2 : 1); i++) weighted.push(j.id);
+    return weighted.length ? weighted[Math.floor(rnd() * weighted.length)] : null;
+  }
+
   function makeOffers(count, owned, rnd) {
     rnd = rnd || Math.random;
     const offers = [];
@@ -230,7 +238,7 @@
 
   const api = {
     SUITS, SUIT_SYMBOL, SUIT_NAME, HANDS, HAND_BY_ID, JOKERS, JOKER_BY_ID,
-    rankLabel, cardChips, handValues, newDeck, shuffle, evaluate, scoreHand, makeOffers,
+    rankLabel, cardChips, handValues, newDeck, shuffle, evaluate, scoreHand, makeOffers, randomJoker,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Rules = api;

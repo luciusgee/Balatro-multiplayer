@@ -8,6 +8,26 @@
   const HAND_SIZE = 8;
   const MAX_PLAY = 5;
   const MAX_JOKERS = 5;
+  const AVATARS = [
+    'helm', 'spartan', 'knight', 'wizard', 'witch', 'skull', 'mushroom', 'cherry', 'banana',
+    'melon', 'pineapple', 'strawberry', 'cheese', 'tentacle', 'chest', 'flame', 'bone',
+    'lemon', 'orange', 'pear', 'grapes', 'greengrapes', 'carrot', 'radish', 'redpepper',
+    'greenpepper', 'yellowpepper', 'bread', 'pie', 'meat', 'fish', 'rawfish', 'nut', 'mulberry',
+    'agate', 'amethyst', 'diamond', 'jade', 'opal', 'ruby', 'sapphire', 'batwing', 'beak', 'fang',
+    'fishtail', 'foxtail', 'frogleg', 'rabbitpaw', 'claw', 'snail', 'shell', 'wolf', 'eye',
+    'feather', 'clock', 'mirror', 'telescope', 'map', 'book', 'key', 'torch', 'crystal',
+    'bluecrystal', 'goldbar', 'goldcoin', 'scroll', 'bottle', 'redpotion', 'bluepotion',
+    'greenpotion', 'medal', 'ring', 'necklace', 'boots', 'armour', 'sword', 'axe', 'bow', 'staff',
+    'mace', 'thunder', 'ice', 'holy', 'shadow',
+  ];
+  // Coins for finishing 1st, 2nd, 3rd, 4th in a round. Close together, so a
+  // runaway leader can't buy their way further ahead.
+  const ROUND_COINS = [500, 450, 400, 350];
+  // Shop prices. Income is about 425 a round, so a level up takes 1 to 2
+  // rounds of saving, a common joker 2, uncommon 3, rare 4 to 5.
+  const PRICE = { level: 500, 1: 800, 2: 1200, 3: 1800 };
+  // Rerolling the shop: 150, then 50 more each time in the same round.
+  const shopRerollCost = (n) => 150 + 50 * (n || 0);
 
   class Game {
     constructor(opts) {
@@ -57,6 +77,7 @@
         const sameDevice = opts && opts.token && existing.token === opts.token;
         if (existing.connected && !sameDevice) return { error: `Someone called "${name}" is already here` };
         existing.connected = true;
+        if (opts && AVATARS.includes(opts.avatar) && this.phase === 'lobby') existing.avatar = opts.avatar;
         return { id: existing.id, rejoined: true };
       }
       if (this.phase !== 'lobby') return { error: 'Game already started. Rejoin with the same name you used.' };
@@ -64,12 +85,20 @@
       const p = {
         id: 'p' + this.nextId++, name, connected: true, points: 0, token: (opts && opts.token) || null,
         jokers: [], levels: {}, handCounts: {},
-        hand: [], deck: [], handsLeft: 0, discardsLeft: 0, handScore: 0, roundScore: 0, plays: [],
+        hand: [], deck: [], handsLeft: 0, discardsLeft: 0, handScore: 0, roundScore: 0, coins: 0, plays: [],
         ready: false, offers: null, picked: false,
+        avatar: this.freeAvatar(opts && opts.avatar),
       };
       this.players.push(p);
       if (!this.hostId) this.hostId = p.id;
       return { id: p.id };
+    }
+
+    // The avatar asked for, or the first one nobody has yet.
+    freeAvatar(want) {
+      const used = this.players.map((p) => p.avatar);
+      if (AVATARS.includes(want) && !used.includes(want)) return want;
+      return AVATARS.find((a) => !used.includes(a)) || AVATARS[0];
     }
 
     setConnected(id, on) {
@@ -95,6 +124,11 @@
             if (Number.isInteger(v) && v >= 1 && v <= (k === 'hands' ? 5 : 20)) this.settings[k] = v;
           }
           return null;
+        case 'avatar':
+          if (!AVATARS.includes(msg.id)) return 'Unknown avatar';
+          if (this.players.some((q) => q.id !== p.id && q.avatar === msg.id)) return 'Someone already has that one';
+          p.avatar = msg.id;
+          return null;
         case 'start':
           if (!isHost || this.phase !== 'lobby') return 'Only the host can start';
           this.startGame();
@@ -107,6 +141,37 @@
           this.maybeAdvance();
           return null;
         case 'pick': return this.pick(p, msg.index, msg.replace);
+        case 'buy': return this.buy(p, msg.index, msg.replace);
+        case 'shopReroll': {
+          if (this.phase !== 'draft' || p.picked || !p.shop) return 'The shop is closed';
+          if (p.bought) return 'You have already bought this round';
+          const cost = shopRerollCost(p.shopRerolls);
+          if ((p.coins || 0) < cost) return 'Not enough coins';
+          p.coins -= cost;
+          p.shopRerolls = (p.shopRerolls || 0) + 1;
+          p.shop = this.makeShop(p);
+          return null;
+        }
+        case 'reroll':
+          // Once per round: swap the three choices for three new ones.
+          if (this.phase !== 'draft' || p.picked || !p.offers) return 'Nothing to reroll';
+          if (p.rerolled) return 'Already rerolled this round';
+          p.offers = R.makeOffers(3, p.jokers, this.rnd);
+          p.rerolled = true;
+          return null;
+        case 'gamble': {
+          // Once per round: trade one of your jokers for a random one.
+          if (this.phase !== 'draft' || p.picked) return 'Not now';
+          if (p.gambled) return 'Already gambled this round';
+          const i = msg.index;
+          if (!(Number.isInteger(i) && i >= 0 && i < p.jokers.length)) return 'Pick one of your jokers';
+          const to = R.randomJoker(p.jokers, this.rnd);
+          if (!to) return 'No other jokers left';
+          p.lastGamble = { from: p.jokers[i], to };
+          p.jokers[i] = to;
+          p.gambled = true;
+          return null;
+        }
         case 'skipOffline':
           // Carry on without players whose phones dropped out, keeping them in
           // the game: an unplayed hand scores 0, a pick is skipped.
@@ -134,7 +199,7 @@
           this.reveal = null;
           this.winners = [];
           this.sudden = null;
-          for (const q of this.players) Object.assign(q, { points: 0, roundScore: 0, handScore: 0, jokers: [], levels: {}, handCounts: {}, hand: [], plays: [], offers: null });
+          for (const q of this.players) Object.assign(q, { points: 0, roundScore: 0, handScore: 0, coins: 0, shop: null, jokers: [], levels: {}, handCounts: {}, hand: [], plays: [], offers: null });
           return null;
         default: return 'Unknown action';
       }
@@ -142,9 +207,10 @@
 
     startGame() {
       this.round = 0;
+      this.big = [];
       this.winners = [];
       this.sudden = null;
-      for (const p of this.players) Object.assign(p, { points: 0, roundScore: 0, jokers: [], levels: {}, handCounts: {} });
+      for (const p of this.players) Object.assign(p, { points: 0, roundScore: 0, coins: 0, jokers: [], levels: {}, handCounts: {} });
       this.startRound();
     }
 
@@ -232,18 +298,57 @@
       return null;
     }
 
+    // Shop: buy one extra item per round with coins, on top of the free pick.
+    buy(p, index, replace) {
+      if (this.phase !== 'draft' || p.picked || !p.shop) return 'The shop is closed';
+      if (p.bought) return 'You can buy one thing per round';
+      const it = p.shop[index];
+      if (!it) return 'Bad item';
+      if ((p.coins || 0) < it.price) return 'Not enough coins';
+      if (it.kind === 'joker') {
+        if (p.jokers.includes(it.id)) return 'You already have that joker';
+        const swap = Number.isInteger(replace) && replace >= 0 && replace < p.jokers.length;
+        if (!swap && p.jokers.length >= MAX_JOKERS) return 'Joker slots full. Tap one to replace';
+        if (swap) p.jokers[replace] = it.id;
+        else p.jokers.push(it.id);
+      } else {
+        p.levels[it.id] = (p.levels[it.id] || 1) + 1;
+      }
+      p.coins -= it.price;
+      p.bought = true;
+      it.sold = true;
+      return null;
+    }
+
+    makeShop(p) {
+      const items = [];
+      const taken = p.jokers.slice();
+      for (let k = 0; k < 2; k++) {
+        const id = R.randomJoker(taken, this.rnd);
+        if (!id) break;
+        taken.push(id);
+        items.push({ kind: 'joker', id, price: PRICE[R.JOKER_BY_ID[id].rarity] });
+      }
+      const hands = R.HANDS.map((h) => h.id);
+      while (items.filter((x) => x.kind === 'level').length < 2) {
+        const id = hands[Math.floor(this.rnd() * hands.length)];
+        if (!items.some((x) => x.id === id)) items.push({ kind: 'level', id, price: PRICE.level });
+      }
+      return items;
+    }
+
     pick(p, index, replace) {
       if (this.phase !== 'draft' || p.picked || !p.offers) return 'Nothing to pick';
       if (index === -1) { p.picked = true; this.maybeAdvance(); return null; }
       const o = p.offers[index];
       if (!o) return 'Bad pick';
-      if (o.owned) return 'You already have that joker';
+      if (o.kind === 'joker' && p.jokers.includes(o.id)) return 'You already have that joker';
       if (o.kind === 'joker') {
-        if (p.jokers.length >= MAX_JOKERS) {
-          if (!(replace >= 0 && replace < p.jokers.length)) return 'Joker slots full. Tap one to replace';
-          p.jokers.splice(replace, 1);
-        }
-        p.jokers.push(o.id);
+        // Swapping out a joker is allowed any time, not just when slots are full.
+        const swap = Number.isInteger(replace) && replace >= 0 && replace < p.jokers.length;
+        if (!swap && p.jokers.length >= MAX_JOKERS) return 'Joker slots full. Tap one to replace';
+        if (swap) p.jokers[replace] = o.id;
+        else p.jokers.push(o.id);
       } else {
         p.levels[o.id] = (p.levels[o.id] || 1) + 1;
       }
@@ -278,12 +383,25 @@
       const roundOver = this.handNo >= need;
       const bestTotal = Math.max(...playing.map((p) => p.roundScore));
       const roundWinners = roundOver ? playing.filter((p) => p.roundScore === bestTotal).map((p) => p.id) : [];
+      // Biggest hands of the game, for the waiting screens. Only added once
+      // the hand is over, so nothing leaks early.
+      this.big = (this.big || []).concat(playing.filter((p) => p.handScore > 0).map((p) => {
+        const last = p.plays[p.plays.length - 1];
+        return { name: p.name, score: p.handScore, hand: last ? last.result.hand : 'high', round: this.round };
+      })).sort((a, b) => b.score - a.score).slice(0, 5);
       if (roundOver && wasSudden) {
         // Sudden death: one winner ends the game, a tie goes again.
         if (roundWinners.length === 1) { this.player(roundWinners[0]).points++; this.winners = roundWinners; this.sudden = null; }
         else this.sudden = roundWinners;
       } else if (roundOver) {
         for (const id of roundWinners) this.player(id).points++;
+        // Coins by finishing place; tied players share the higher place.
+        for (const p of playing) {
+          const place = playing.filter((q) => q.roundScore > p.roundScore).length;
+          const c = ROUND_COINS[Math.min(place, ROUND_COINS.length - 1)];
+          p.coins = (p.coins || 0) + c;
+          p.lastCoins = c;
+        }
         const top = Math.max(...this.players.map((p) => p.points));
         const leaders = this.players.filter((p) => p.points === top).map((p) => p.id);
         if (top >= this.settings.target) {
@@ -302,7 +420,7 @@
         sudden: wasSudden,
         suddenNext: this.sudden ? this.sudden.slice() : null,
         results: playing
-          .map((p) => ({ id: p.id, name: p.name, score: p.handScore, total: p.roundScore, plays: p.plays, jokers: p.jokers.slice() }))
+          .map((p) => ({ id: p.id, name: p.name, avatar: p.avatar, score: p.handScore, total: p.roundScore, plays: p.plays, jokers: p.jokers.slice() }))
           .sort((a, b) => b.total - a.total || b.score - a.score),
       };
       this.phase = 'reveal';
@@ -318,6 +436,12 @@
       for (const p of this.players) {
         p.offers = R.makeOffers(3, p.jokers, this.rnd);
         p.picked = false; // wait for everyone, even if their phone dropped out
+        p.rerolled = false;
+        p.gambled = false;
+        p.lastGamble = null;
+        p.shop = this.makeShop(p);
+        p.bought = false;
+        p.shopRerolls = 0;
       }
       this.maybeAdvance();
     }
@@ -345,23 +469,31 @@
         you: id,
         hostId: this.hostId,
         players: this.players.map((p) => ({
-          id: p.id, name: p.name, connected: p.connected, points: p.points, roundScore: p.roundScore || 0, out: !!p.out,
-          jokers: p.jokers, status: this.status(p),
+          id: p.id, name: p.name, avatar: p.avatar || AVATARS[0], connected: p.connected, points: p.points, out: !!p.out,
+          // Others' totals stay hidden until the hand is revealed.
+          roundScore: this.phase === 'play' && p.id !== id ? null : p.roundScore || 0,
+          jokers: p.jokers, status: this.status(p), coins: p.coins || 0,
         })),
         me: me && {
           hand: me.hand, handsLeft: me.handsLeft, discardsLeft: me.discardsLeft,
           handScore: me.handScore, roundScore: me.roundScore || 0, plays: me.plays, levels: me.levels,
           handCounts: me.handCounts, jokers: me.jokers, offers: me.offers,
-          picked: me.picked, ready: me.ready, deckCount: me.deck ? me.deck.length : 0, out: !!me.out,
+          picked: me.picked, ready: me.ready, rerolled: !!me.rerolled, gambled: !!me.gambled, lastGamble: me.lastGamble || null,
+          coins: me.coins || 0, lastCoins: me.lastCoins || 0, shop: me.shop || null, bought: !!me.bought, shopRerollCost: shopRerollCost(me.shopRerolls), deckCount: me.deck ? me.deck.length : 0, out: !!me.out,
         },
         reveal: this.phase === 'reveal' || this.phase === 'over' ? this.reveal : null,
         winners: this.winners,
+        big: this.big || [],
         sudden: this.sudden,
       };
     }
   }
 
   Game.MAX_JOKERS = MAX_JOKERS;
+  Game.AVATARS = AVATARS;
+  Game.ROUND_COINS = ROUND_COINS;
+  Game.PRICE = PRICE;
+  Game.shopRerollCost = shopRerollCost;
   Game.MAX_PLAY = MAX_PLAY;
   if (typeof module !== 'undefined' && module.exports) module.exports = Game;
   else root.Game = Game;
