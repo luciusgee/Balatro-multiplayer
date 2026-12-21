@@ -1,0 +1,22 @@
+# Joker Royale
+
+Poker-hand scoring game for 2 to 4 phones. Each player plays from their own deck at the same time. Highest round score wins the point. First to the target wins.
+
+Play: open the GitHub Pages URL, one phone creates a room, the others join with the 4-letter code.
+
+## How it connects
+
+GitHub Pages only serves static files. Phones connect to each other directly over WebRTC using [PeerJS](https://peerjs.com). The PeerJS public broker introduces the phones; the host's phone runs the game. Keep the host's screen on.
+
+Local test without network: add `?local=1` and open several tabs in one browser.
+
+## Assets
+
+- Playing cards: [Playing Cards Pack](https://opengameart.org/content/playing-cards-pack) by Kenney, CC0
+- Joker icons: [496 pixel art icons for medieval/fantasy RPG](https://opengameart.org/content/496-pixel-art-icons-for-medievalfantasy-rpg) by Henrique Lazarini (7Soul1), CC0
+- Font: [Pixelify Sans](https://github.com/eifetx/Pixelify-Sans), SIL Open Font License
+- PeerJS, MIT
+
+## Tests
+
+`node test/rules.test.js`

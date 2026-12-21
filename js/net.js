@@ -1,0 +1,180 @@
+// Networking. GitHub Pages only serves static files, so phones talk to each
+// other directly over WebRTC. PeerJS's free public broker is used only to
+// introduce the phones; the host phone runs the game.
+//
+// Both transports expose the same shape:
+//   Net.host(code, onConnection, onStatus) -> Promise<{ close() }>
+//   Net.join(code, onStatus)               -> Promise<conn>
+//   conn: { send(obj), onData(fn), onClose(fn), close() }
+//
+// Add ?local=1 to the URL to use BroadcastChannel instead (several tabs in
+// one browser, handy for testing without a network).
+(function () {
+  'use strict';
+  const PREFIX = 'jokerroyale-v1-';
+  const local = new URLSearchParams(location.search).has('local');
+
+  function wrapPeerConn(dc) {
+    const dataFns = [];
+    const closeFns = [];
+    let closed = false;
+    const fireClose = () => {
+      if (closed) return;
+      closed = true;
+      closeFns.forEach((f) => f());
+    };
+    dc.on('data', (d) => dataFns.forEach((f) => f(d)));
+    dc.on('close', fireClose);
+    dc.on('error', fireClose);
+    // Detect phones that vanish without closing (screen locked, app switched).
+    let lastSeen = Date.now();
+    dc.on('data', () => { lastSeen = Date.now(); });
+    const ping = setInterval(() => {
+      if (closed) return clearInterval(ping);
+      if (Date.now() - lastSeen > 15000) { try { dc.close(); } catch (e) {} fireClose(); return; }
+      try { if (dc.open) dc.send({ t: 'ping' }); } catch (e) {}
+    }, 4000);
+    return {
+      send(obj) { if (!closed && dc.open) dc.send(obj); },
+      onData(fn) { dataFns.push((d) => { if (!d || d.t !== 'ping') fn(d); }); },
+      onClose(fn) { closeFns.push(fn); },
+      close() { try { dc.close(); } catch (e) {} fireClose(); },
+    };
+  }
+
+  const PeerNet = {
+    host(code, onConnection, onStatus) {
+      return new Promise((resolve, reject) => {
+        let tries = 0;
+        const attempt = () => {
+          const peer = new Peer(PREFIX + code, { debug: 1 });
+          let opened = false;
+          peer.on('open', () => {
+            opened = true;
+            onStatus && onStatus('online');
+            resolve({ close: () => peer.destroy() });
+          });
+          peer.on('connection', (dc) => {
+            dc.on('open', () => onConnection(wrapPeerConn(dc)));
+          });
+          peer.on('disconnected', () => {
+            // Lost the broker; existing games keep working, but new joins need it.
+            onStatus && onStatus('reconnecting');
+            setTimeout(() => { if (!peer.destroyed) peer.reconnect(); }, 2000);
+          });
+          peer.on('error', (err) => {
+            if (!opened && err.type === 'unavailable-id' && tries++ < 6) {
+              // Room id still held from a refresh: wait for the broker to free it.
+              peer.destroy();
+              onStatus && onStatus('waiting for room id...');
+              setTimeout(attempt, 3000);
+            } else if (!opened) {
+              peer.destroy();
+              reject(new Error(errText(err)));
+            }
+          });
+        };
+        attempt();
+      });
+    },
+
+    join(code, onStatus) {
+      return new Promise((resolve, reject) => {
+        const peer = new Peer({ debug: 1 });
+        let done = false;
+        const fail = (msg) => {
+          if (done) return;
+          done = true;
+          peer.destroy();
+          reject(new Error(msg));
+        };
+        const timer = setTimeout(() => fail('Could not reach that room. Check the code and that the host has the game open.'), 15000);
+        peer.on('open', () => {
+          onStatus && onStatus('connecting to room...');
+          const dc = peer.connect(PREFIX + code, { reliable: true });
+          dc.on('open', () => {
+            if (done) return;
+            done = true;
+            clearTimeout(timer);
+            const conn = wrapPeerConn(dc);
+            conn.onClose(() => setTimeout(() => peer.destroy(), 100));
+            resolve(conn);
+          });
+        });
+        peer.on('error', (err) => { clearTimeout(timer); fail(errText(err)); });
+      });
+    },
+  };
+
+  function errText(err) {
+    switch (err && err.type) {
+      case 'peer-unavailable': return 'No room with that code. Check it with the host.';
+      case 'unavailable-id': return 'That room code is in use. Try creating a new room.';
+      case 'network':
+      case 'server-error':
+      case 'socket-error': return 'Could not reach the connection server. Check your internet connection.';
+      case 'browser-incompatible': return 'This browser does not support WebRTC.';
+      default: return (err && err.message) || 'Connection failed';
+    }
+  }
+
+  // ------------------------------------------------ BroadcastChannel (tabs)
+  const LocalNet = {
+    host(code, onConnection) {
+      const ch = new BroadcastChannel(PREFIX + code);
+      const conns = new Map();
+      ch.onmessage = (e) => {
+        const m = e.data;
+        if (m.to !== 'host') return;
+        if (m.kind === 'open') {
+          const dataFns = [], closeFns = [];
+          const conn = {
+            send(obj) { ch.postMessage({ to: m.from, kind: 'data', data: obj }); },
+            onData(fn) { dataFns.push(fn); },
+            onClose(fn) { closeFns.push(fn); },
+            close() { ch.postMessage({ to: m.from, kind: 'close' }); closeFns.forEach((f) => f()); },
+            _data: dataFns, _close: closeFns,
+          };
+          conns.set(m.from, conn);
+          ch.postMessage({ to: m.from, kind: 'accept' });
+          onConnection(conn);
+        } else if (m.kind === 'data') {
+          const c = conns.get(m.from);
+          c && c._data.forEach((f) => f(m.data));
+        } else if (m.kind === 'close') {
+          const c = conns.get(m.from);
+          if (c) { conns.delete(m.from); c._close.forEach((f) => f()); }
+        }
+      };
+      addEventListener('pagehide', () => { for (const [id] of conns) ch.postMessage({ to: id, kind: 'close' }); });
+      return Promise.resolve({ close: () => ch.close() });
+    },
+    join(code) {
+      return new Promise((resolve, reject) => {
+        const ch = new BroadcastChannel(PREFIX + code);
+        const me = Math.random().toString(36).slice(2);
+        const dataFns = [], closeFns = [];
+        const timer = setTimeout(() => reject(new Error('No room with that code (local mode)')), 3000);
+        ch.onmessage = (e) => {
+          const m = e.data;
+          if (m.to !== me) return;
+          if (m.kind === 'accept') {
+            clearTimeout(timer);
+            resolve({
+              send(obj) { ch.postMessage({ to: 'host', from: me, kind: 'data', data: obj }); },
+              onData(fn) { dataFns.push(fn); },
+              onClose(fn) { closeFns.push(fn); },
+              close() { ch.postMessage({ to: 'host', from: me, kind: 'close' }); },
+            });
+          } else if (m.kind === 'data') dataFns.forEach((f) => f(m.data));
+          else if (m.kind === 'close') closeFns.forEach((f) => f());
+        };
+        addEventListener('pagehide', () => ch.postMessage({ to: 'host', from: me, kind: 'close' }));
+        ch.postMessage({ to: 'host', from: me, kind: 'open' });
+      });
+    },
+  };
+
+  window.Net = local ? LocalNet : PeerNet;
+  window.Net.isLocal = local;
+})();
