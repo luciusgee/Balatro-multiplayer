@@ -305,7 +305,7 @@
         </div>
         <div class="or">or</div>
         <button class="btn orange" data-act="create">Create a room</button>
-        <button class="btn ghost" data-act="local">Pass and play (one phone)</button>
+        <button class="btn ghost" data-act="local">Pass and play</button>
         ${localSave() ? `<button class="btn ghost" data-act="localresume">Resume pass and play (round ${localSave().game.round})</button>` : ''}
         ${canResume ? `<button class="btn ghost" data-act="resume">Resume hosting room ${esc(save.code)} (round ${save.game.round})</button>` : ''}
         <button class="btn howto" data-act="rules">How to play</button>
@@ -401,7 +401,7 @@
     const done = me.handsLeft <= 0;
     const names = (ids) => ids.map((id) => esc((v.players.find((p) => p.id === id) || {}).name || '')).join(' vs ');
     app.innerHTML = `
-      ${header(v, v.sudden ? 'Sudden death' : `Round ${v.round} <small>- first to ${v.settings.target}</small>`)}
+      ${header(v, v.sudden ? 'Sudden death' : `Round ${v.round}`)}
       ${scoreboardHTML(v)}
       ${v.sudden ? `<div class="sudden">${me.out ? `${names(v.sudden).replace(/ vs /g, ' and ')} are tied. You're watching this round.` : 'Tied on points. Win this round to win the game.'}</div>`: ''}
       <div class="stats">
@@ -420,7 +420,7 @@
       <div class="hand" style="--n:${hand.length}">${hand.map((c) => cardHTML(c, S.selected.includes(c.id) ? 'sel' : '')).join('')}</div>
       <div class="deckinfo">${me.deckCount}/52 in deck</div>
       <div class="actions">
-        <button class="btn blue" data-act="play" ${sel.length ? '' : 'disabled'}>Play hand</button>
+        <button class="btn blue" data-act="play" ${sel.length ? '' : 'disabled'}>Play</button>
         <div class="sortbox"><span>Sort</span>
           <button class="${S.sort === 'rank' ? 'on' : ''}" data-act="sort" data-s="rank">Rank</button>
           <button class="${S.sort === 'suit' ? 'on' : ''}" data-act="sort" data-s="suit">Suit</button></div>
@@ -834,7 +834,7 @@
     const pages = [
       ['Your hand', `<p>Each round you get 8 cards.</p>${cards([[13, 'S'], [13, 'H'], [9, 'D'], [6, 'C'], [2, 'S']])}
         <p>Tap a card to select it. Tap it again to deselect. You can pick up to 5.</p>`],
-      ['Play or discard', `<p><b>Play hand</b> scores the selected cards.</p>
+      ['Play or discard', `<p><b>Play</b> scores the selected cards.</p>
         <p><b>Discard</b> throws them away and you draw new ones.</p>
         <p>This game: <b>${set.hands}</b> hand${set.hands > 1 ? 's' : ''} and <b>${set.discards}</b> discard${set.discards > 1 ? 's' : ''} per round.</p>`],
       ['Scoring', `<p>Your poker hand gives starting <span class="chips sm">Chips</span> and <span class="mult sm">Mult</span>.</p>
