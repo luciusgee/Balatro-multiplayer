@@ -2,7 +2,10 @@
 
 Poker-hand scoring game for 2 to 4 phones. Each player plays from their own deck at the same time. Highest round score wins the point. First to the target wins.
 
-Play: open the GitHub Pages URL, one phone creates a room, the others join with the 4-letter code.
+Play: https://luciusgee.github.io/Balatro-multiplayer/
+
+- Online: one phone creates a room, the others join with the 4-letter code.
+- Pass and play: one phone passed round, no signal needed. Add it to your Home Screen and open it once online first so it saves itself.
 
 ## How it connects
 
@@ -19,4 +22,4 @@ Local test without network: add `?local=1` and open several tabs in one browser.
 
 ## Tests
 
-`node test/rules.test.js`
+`for t in test/*.js; do node $t; done`
