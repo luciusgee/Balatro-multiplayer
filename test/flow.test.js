@@ -338,8 +338,12 @@ console.log('flow: all pass');
   A.jokers = ['ruby', 'tip_jar'];
   A.offers = [{ kind: 'joker', id: 'wildfire' }, { kind: 'joker', id: 'ruby' }, { kind: 'level', id: 'pair' }];
   assert.equal(g.act(a, { t: 'pick', index: 1 }), 'You already have that joker');
-  // reroll once
+  // reroll: once a round, 150 coins
+  A.coins = 100;
+  assert.equal(g.act(a, { t: 'reroll' }), 'Not enough coins');
+  A.coins = 300;
   assert.equal(g.act(a, { t: 'reroll' }), null);
+  assert.equal(A.coins, 150);
   assert.equal(g.act(a, { t: 'reroll' }), 'Already rerolled this round');
   A.offers.forEach((o) => assert.ok(o.kind !== 'joker' || !A.jokers.includes(o.id)));
   // gamble once
@@ -361,7 +365,7 @@ console.log('flow: all pass');
   // next round: reroll and gamble available again
   g.act(a, { t: 'play', ids: [A.hand[0].id] }); g.act(b, { t: 'play', ids: [g.player(b).hand[0].id] });
   g.act(a, { t: 'continue' }); g.act(b, { t: 'continue' });
-  if (g.phase === 'draft') { assert.equal(A.rerolled, false); assert.equal(A.gambled, false); assert.equal(g.act(a, { t: 'reroll' }), null); }
+  if (g.phase === 'draft') { assert.equal(A.rewardRerolls, 0); assert.equal(A.gambled, false); A.coins = 150; assert.equal(g.act(a, { t: 'reroll' }), null); assert.equal(A.coins, 0); }
 }
 
 // --- coins and shop

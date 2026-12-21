@@ -160,11 +160,17 @@
           return null;
         }
         case 'reroll':
-          // Once per round: swap the three choices for three new ones.
+          // Once a round: swap the three choices for three new ones, for the
+          // same price as a first shop reroll.
           if (this.phase !== 'draft' || p.picked || !p.offers) return 'Nothing to reroll';
-          if (p.rerolled) return 'Already rerolled this round';
+          if (p.rewardRerolls) return 'Already rerolled this round';
+          {
+            const cost = shopRerollCost(0);
+            if ((p.coins || 0) < cost) return 'Not enough coins';
+            p.coins -= cost;
+            p.rewardRerolls = (p.rewardRerolls || 0) + 1;
+          }
           p.offers = R.makeOffers(3, p.jokers, this.rnd);
-          p.rerolled = true;
           return null;
         case 'gamble': {
           // Once per round: trade one of your jokers for a random one.
@@ -443,7 +449,7 @@
       for (const p of this.players) {
         p.offers = R.makeOffers(3, p.jokers, this.rnd);
         p.picked = false; // wait for everyone, even if their phone dropped out
-        p.rerolled = false;
+        p.rewardRerolls = 0;
         p.gambled = false;
         p.lastGamble = null;
         p.shop = this.makeShop(p);
@@ -493,7 +499,7 @@
           hand: me.hand, handsLeft: me.handsLeft, discardsLeft: me.discardsLeft,
           handScore: me.handScore, roundScore: me.roundScore || 0, plays: me.plays, levels: me.levels,
           handCounts: me.handCounts, jokers: me.jokers, offers: me.offers,
-          picked: me.picked, ready: me.ready, rerolled: !!me.rerolled, gambled: !!me.gambled, lastGamble: me.lastGamble || null,
+          picked: me.picked, ready: me.ready, rerollCost: shopRerollCost(0), rerolled: !!me.rewardRerolls, gambled: !!me.gambled, lastGamble: me.lastGamble || null,
           coins: me.coins || 0, lastCoins: me.lastCoins || 0, shop: me.shop || null, bought: !!me.bought, shopRerollCost: shopRerollCost(me.shopRerolls), deckCount: me.deck ? me.deck.length : 0, out: !!me.out,
         },
         reveal: this.phase === 'reveal' || this.phase === 'over' ? this.reveal : null,

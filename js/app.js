@@ -43,6 +43,36 @@
 
   if (Net.isLocal) { window.__S = S; window.__act = (pid, msg) => hostHandle(pid, msg); } // test hook, local test mode only
 
+  // Haptics. Android: the vibration API. iPhone (iOS 18+): Safari ticks when
+  // a switch checkbox is toggled, so click a hidden one. iPhone only allows
+  // this straight from a tap; buzzes from animations work on Android only.
+  const haptic = (() => {
+    const canVibrate = typeof navigator.vibrate === 'function';
+    const PATTERNS = { tap: 8, tick: 12, deal: [10, 40, 10], bump: 25, heavy: [40, 30, 60],
+      win: [30, 60, 30, 60, 80], champ: [40, 60, 40, 60, 40, 60, 150] };
+    const iosTick = () => {
+      try {
+        const label = document.createElement('label');
+        label.ariaHidden = 'true';
+        label.style.display = 'none';
+        const input = document.createElement('input');
+        input.type = 'checkbox';
+        input.setAttribute('switch', '');
+        label.appendChild(input);
+        document.head.appendChild(label);
+        label.click();
+        label.remove();
+      } catch (e) { /* no haptics here */ }
+    };
+    return (kind) => {
+      if (localStorage.getItem('jr-haptics') === 'off') return;
+      if (canVibrate) { try { navigator.vibrate(PATTERNS[kind] || 10); } catch (e) { /* ignore */ } return; }
+      iosTick();
+      const extra = { deal: 1, heavy: 1, win: 2, champ: 4 }[kind] || 0;
+      for (let i = 1; i <= extra; i++) setTimeout(iosTick, 90 * i);
+    };
+  })();
+
   function act(msg) {
     if (S.mode === 'host' || S.mode === 'local') hostHandle(S.myId, msg);
     else if (S.conn) S.conn.send({ t: 'act', msg });
@@ -198,7 +228,10 @@
     S.view = v;
     S.myId = v.you;
     if (v.phase === 'lobby') { S.seenPlays = 0; }
-    if (v.handSeq !== S.seenHand) { S.seenHand = v.handSeq; S.seenPlays = 0; S.selected = []; }
+    if (v.handSeq !== S.seenHand) {
+      if (S.seenHand && v.phase === 'play') haptic('deal');
+      S.seenHand = v.handSeq; S.seenPlays = 0; S.selected = [];
+    }
     if (S.fresh) {
       S.fresh = false;
       S.seenPlays = v.me ? v.me.plays.length : 0;
@@ -300,11 +333,11 @@
     if (a) {
       if (a.disabled) return;
       const fn = handlers[a.dataset.act] || common[a.dataset.act];
-      if (fn) fn(a, e);
+      if (fn) { haptic('tap'); fn(a, e); }
       return;
     }
     const card = t.closest('.hand .card');
-    if (card) { if (handlers.card) handlers.card(card, e); return; }
+    if (card) { if (handlers.card) { haptic('tap'); handlers.card(card, e); } return; }
     const offer = t.closest('.offer:not(.owned)');
     if (offer) { if (handlers.offer) handlers.offer(offer, e); return; }
     const jk = t.closest('[data-joker]');
@@ -660,7 +693,7 @@
       <div class="jokers ${tapMode ? 'replace' : ''}">${me.jokers.length ? me.jokers.map((j, i) => jokerHTML(j, '', i)).join('') : '<div class="nojk">None yet</div>'}
         <div class="jcount">${me.jokers.length}/${Game.MAX_JOKERS}</div></div>
       <div class="actions two">
-        <button class="btn ghost small" data-act="reroll" ${me.rerolled ? 'disabled' : ''}>${me.rerolled ? 'Rerolled' : 'Reroll choices'}</button>
+        <button class="btn ghost small" data-act="reroll" ${me.rerolled || me.coins < me.rerollCost ? 'disabled' : ''}>${me.rerolled ? 'Rerolled' : `Reroll (${me.rerollCost} coins)`}</button>
         <button class="btn ghost small ${S.gambling ? 'on' : ''}" data-act="gamble" ${me.gambled || !me.jokers.length ? 'disabled' : ''}>${me.gambled ? 'Gambled' : S.gambling ? 'Cancel gamble' : 'Gamble a joker'}</button>
       </div>
       <div class="actions">
@@ -869,6 +902,7 @@
   // ------------------------------------------------------------ game over
   function renderOver(v) {
     const w = v.players.find((p) => p.id === v.winners[0]) || { id: null, name: 'Nobody' };
+    if (S.overBuzz !== v.handSeq) { S.overBuzz = v.handSeq; haptic(w.id === v.you || S.mode === 'local' ? 'champ' : 'heavy'); }
     const ranked = v.players.slice().sort((a, b) => b.points - a.points);
     patch(`
       ${header(v, 'Game over')}
@@ -947,6 +981,7 @@
       (st.type === 'card' || st.type === 'chips' ? cEl : mEl).classList.remove('bump');
       void cEl.offsetWidth;
       (st.type === 'card' || st.type === 'chips' ? cEl : mEl).classList.add('bump');
+      haptic(st.type === 'xmult' ? 'bump' : 'tick');
       await delay(st.type === 'card' ? 380 : 480);
     }
     set({ chips: r.chips, mult: r.mult });
@@ -961,6 +996,7 @@
       tick();
     });
     tEl.classList.add('bump');
+    haptic('bump');
     await delay(900);
     fx.hidden = true;
     fx.innerHTML = '';
@@ -1003,10 +1039,12 @@
     for (let k = 1; k <= n; k++) {
       st.shown = k;
       render();
+      haptic(k === n ? 'bump' : 'tick');
       if (!onScreen()) break;
       if (!skipStage) await sleep(k === n - 1 ? 1100 : 750); // a longer pause before 1st
     }
     if (onScreen() && !skipStage) await crush(rv);
+    if (rv.roundOver && (rv.roundWinners || []).includes(S.view && S.view.you) && S.mode !== 'local') haptic('win');
     else S.crushed[rv.seq] = rv.roundOver ? n - 1 : 1;
     st.done = true;
     render();
@@ -1037,6 +1075,7 @@
           { transform: `translateY(${to}px)` },
         ], { duration: 420, easing: 'ease-in', fill: 'forwards' }).finished;
         avs[i].classList.add('smashed');
+        haptic('heavy');
         const row = avs[i].closest('.res');
         if (row) row.animate([{ transform: 'translate(0,0)' }, { transform: 'translate(-6px,3px)' }, { transform: 'translate(5px,-2px)' }, { transform: 'translate(0,0)' }], { duration: 180 });
         y = to;
@@ -1060,8 +1099,8 @@
   const TIPS = [
     'Discards last the whole round.',
     'Cards you don\'t play stay in your hand for the next hand.',
-    'You can reroll your 3 free rewards once a round, at no cost.',
-    'You can reroll the shop as often as you like, but it costs coins.',
+    'You can reroll your 3 rewards once a round for 150 coins.',
+    'You can reroll the shop as often as you like. It starts at 150 coins and goes up by 50 each time.',
     'You can gamble one joker once a round.',
     'Coins carry over from round to round.',
     'Tap a joker to see what it does.',
@@ -1215,10 +1254,10 @@
         <p>A round is <b>${set.hands}</b> hand${set.hands > 1 ? 's' : ''}. Your scores add up over the round. Highest total takes the round and gets a point. A tie gives everyone tied a point.</p>
         <p>Your cards carry over between hands. A new round gives everyone a fresh deck and resets the totals.</p>
         <p>After each round everyone gets 3 random rewards and picks one: a joker, or a level up that makes a poker hand score more.</p>
-        <p>Don't like your jokers? Each round you can swap one for the joker on offer, reroll your 3 choices once, and gamble one joker once to turn it into a random one.</p>
+        <p>Don't like your jokers? Each round you can swap one for the joker on offer, reroll your 3 choices once for 150 coins, and gamble one joker once to turn it into a random one.</p>
         <p>You also earn coins every round: 500 for 1st, 450 for 2nd, 400 for 3rd, 350 for 4th. Coins add up over the game. Spend them in the Shop, the 4th tile on the rewards screen, on one extra joker or level up per round.</p>
         <p>In the lobby, tap your name to pick an avatar, and set a gloat: a line everyone sees when you win a round. Whoever leads the game glows.</p>
-        <p>Shop prices: level up 500, common joker 800, uncommon 1,200, rare 1,800. Rerolling the shop costs 150, then 50 more each time that round.</p>
+        <p>Shop prices: level up 500, common joker 800, uncommon 1,200, rare 1,800. Rerolling your 3 rewards costs 150, once a round. Rerolling the shop costs 150, then 50 more each time that round.</p>
         <p>First to <b>${set.target}</b> round${set.target > 1 ? 's' : ''} wins the game.</p>
         <p>If two or more players get there together, they play sudden death: one hand between just them, repeated until one wins.</p>`],
       ['Staying connected', `<p>The host's phone runs the game. Host: keep the game open and the screen on.</p>
@@ -1251,7 +1290,9 @@
 
   function showMenu() {
     const v = S.view;
-    const btns = [{ label: 'How to play', fn: () => showRules() }, { label: 'Poker hands', fn: showHandsTable }];
+    const hOff = localStorage.getItem('jr-haptics') === 'off';
+    const btns = [{ label: 'How to play', fn: () => showRules() }, { label: 'Poker hands', fn: showHandsTable },
+      { label: hOff ? 'Haptics: off' : 'Haptics: on', fn: () => { localStorage.setItem('jr-haptics', hOff ? 'on' : 'off'); if (hOff) haptic('bump'); showMenu(); } }];
     if (S.mode === 'host' && v.players.some((p) => !p.connected)) {
       btns.push({ label: 'Carry on without dropped players', fn: skipOffline });
       btns.push({ label: 'Remove dropped players', fn: dropOffline });
