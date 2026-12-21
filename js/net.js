@@ -15,14 +15,23 @@
   const local = new URLSearchParams(location.search).has('local');
   // Servers that help two phones find a route to each other. STUN covers most
   // networks; TURN relays the traffic when a network blocks a direct link
-  // (some mobile data and hotel Wi-Fi). Several are listed as back-ups.
+  // (some mobile data and hotel Wi-Fi). The relay only carries traffic when a direct link fails.
   const PEER_OPTS = {
     debug: 1,
     config: {
       iceServers: [
-        { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
-        { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
-        { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
+        { urls: ['stun:stun.l.google.com:19302', 'stun:stun.relay.metered.ca:80'] },
+        // Metered relay (free plan). Only used when phones can't link directly.
+        {
+          urls: [
+            'turn:global.relay.metered.ca:80',
+            'turn:global.relay.metered.ca:80?transport=tcp',
+            'turn:global.relay.metered.ca:443',
+            'turns:global.relay.metered.ca:443?transport=tcp',
+          ],
+          username: '735b8489116a36e63eec5003',
+          credential: 'QvtXC7ZRXn4IDold',
+        },
       ],
     },
   };
