@@ -316,3 +316,5 @@ label { display: block; color: var(--dim); margin: 8px 0; text-transform: upperc
 }
 
 .sudden { background: var(--red); color: #fff; border: var(--px) solid var(--ink); box-shadow: 0 var(--px) 0 var(--ink); text-align: center; padding: 6px; margin-bottom: 6px; font-weight: 700; }
+
+.offer.owned { opacity: .45; cursor: default; }

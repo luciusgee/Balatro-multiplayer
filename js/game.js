@@ -100,7 +100,8 @@
         case 'pick': return this.pick(p, msg.index, msg.replace);
         case 'dropOffline':
           if (!isHost) return 'Only the host can remove players';
-          this.players = this.players.filter((x) => x.connected || x.id === this.hostId);
+          // Keep the host, and a player who has already won the game.
+          this.players = this.players.filter((x) => x.connected || x.id === this.hostId || this.winners.includes(x.id));
           if (this.sudden) this.sudden = this.sudden.filter((sid) => this.player(sid));
           this.maybeAdvance();
           return null;
@@ -192,6 +193,7 @@
       if (index === -1) { p.picked = true; this.maybeAdvance(); return null; }
       const o = p.offers[index];
       if (!o) return 'Bad pick';
+      if (o.owned) return 'You already have that joker';
       if (o.kind === 'joker') {
         if (p.jokers.length >= MAX_JOKERS) {
           if (!(replace >= 0 && replace < p.jokers.length)) return 'Joker slots full. Tap one to replace';
@@ -256,8 +258,10 @@
       if (this.winners.length) { this.phase = 'over'; return; }
       if (this.sudden) { this.startRound(); return; } // no rewards in sudden death
       this.phase = 'draft';
+      // Same three choices for everyone, so nobody gets luckier rewards.
+      const offers = R.makeOffers(3, [], this.rnd);
       for (const p of this.players) {
-        p.offers = R.makeOffers(3, p.jokers, this.rnd);
+        p.offers = offers.map((o) => ({ ...o, owned: o.kind === 'joker' && p.jokers.includes(o.id) }));
         p.picked = !p.connected;
       }
       this.maybeAdvance();

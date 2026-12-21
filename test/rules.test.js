@@ -37,19 +37,21 @@ g.act(a, { t: 'start' });
 let rounds = 0;
 while (g.phase !== 'over' && rounds < 50) {
   assert.equal(g.phase, 'play');
-  for (const id of [a, b, d]) {
+  [a, b, d].forEach((id, k) => {
     const p = g.player(id);
+    if (p.out) { assert.equal(p.handsLeft, 0); return; } // watching sudden death
     assert.equal(p.hand.length, 8);
     assert.equal(g.act(id, { t: 'discard', ids: p.hand.slice(0, 3).map((x) => x.id) }), null);
-    while (p.handsLeft > 0) assert.equal(g.act(id, { t: 'play', ids: p.hand.slice(0, 5).map((x) => x.id) }), null);
-  }
+    // each test player plays differently, like real people
+    while (p.handsLeft > 0) assert.equal(g.act(id, { t: 'play', ids: p.hand.slice(k, k + 3 + k).map((x) => x.id) }), null);
+  });
   assert.equal(g.phase, 'reveal');
   for (const id of [a, b, d]) g.act(id, { t: 'continue' });
   if (g.phase === 'draft') {
     for (const id of [a, b, d]) {
       const p = g.player(id);
       assert.ok(p.offers.length >= 3);
-      const r = g.act(id, { t: 'pick', index: 0, replace: 0 });
+      const r = g.act(id, { t: 'pick', index: p.offers.findIndex((o) => !o.owned), replace: 0 });
       assert.equal(r, null, r);
     }
   }
@@ -57,7 +59,7 @@ while (g.phase !== 'over' && rounds < 50) {
 }
 assert.equal(g.phase, 'over');
 const w = g.player(g.winners[0]);
-assert.equal(w.points, 3);
+assert.ok(w.points >= 3);
 console.log('rounds', rounds, 'winner', w.name, g.players.map((p) => p.name + ':' + p.points + ' ' + p.jokers.join(',')).join(' | '));
 // view hides other hands
 const v = g.viewFor(b);

@@ -475,9 +475,9 @@
     const offerHTML = (o, i) => {
       if (o.kind === 'joker') {
         const j = R.JOKER_BY_ID[o.id];
-        return `<div class="offer joker-offer r${j.rarity} ${S.pick === i ? 'on' : ''}" data-i="${i}">
+        return `<div class="offer joker-offer r${j.rarity} ${S.pick === i ? 'on' : ''} ${o.owned ? 'owned' : ''}" data-i="${i}">
           ${icon(o.id, 'oe')}<div class="on">${esc(j.name)}</div>
-          <div class="ot">${esc(j.text)}</div><div class="ok">${['', 'Common', 'Uncommon', 'Rare'][j.rarity]} joker</div></div>`;
+          <div class="ot">${esc(j.text)}</div><div class="ok">${o.owned ? 'Already yours' : ['', 'Common', 'Uncommon', 'Rare'][j.rarity] + ' joker'}</div></div>`;
       }
       const lvl = me.levels[o.id] || 1;
       const now = R.handValues(o.id, lvl), next = R.handValues(o.id, lvl + 1);
@@ -503,7 +503,7 @@
         <button class="btn orange" data-act="take" ${pickedOffer && !needReplace ? '' : 'disabled'}>Take it</button>
       </div>`}
       <div class="actions single">${hostDropButton(v)}</div>`;
-    app.querySelectorAll('.offer').forEach((el) => el.addEventListener('click', () => {
+    app.querySelectorAll('.offer:not(.owned)').forEach((el) => el.addEventListener('click', () => {
       S.pick = Number(el.dataset.i);
       render();
     }));
@@ -527,7 +527,7 @@
 
   // ------------------------------------------------------------ game over
   function renderOver(v) {
-    const w = v.players.find((p) => p.id === v.winners[0]);
+    const w = v.players.find((p) => p.id === v.winners[0]) || { id: null, name: 'Nobody' };
     const ranked = v.players.slice().sort((a, b) => b.points - a.points);
     app.innerHTML = `
       ${header(v, 'Game over')}
@@ -706,7 +706,7 @@
         <p>x Mult always counts last, so it multiplies everything else.</p>`],
       ['Winning', `<p>Everyone plays at the same time, from the same shuffled deck.</p>
         <p>When all hands are played, scores are revealed. Highest total wins the round and gets a point. A tie gives everyone tied a point.</p>
-        <p>After each round everyone picks one reward: a joker, or a level up that makes a poker hand score more.</p>
+        <p>After each round everyone gets the same 3 rewards to choose from and picks one: a joker, or a level up that makes a poker hand score more.</p>
         <p>First to <b>${set.target}</b> point${set.target > 1 ? 's' : ''} wins.</p>
         <p>If two or more players reach it on the same points, they play sudden death: one more round between just them, repeated until one wins.</p>`],
       ['Staying connected', `<p>The host's phone runs the game. Host: keep the game open and the screen on.</p>

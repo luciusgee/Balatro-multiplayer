@@ -213,4 +213,26 @@ console.log('flow: all pass');
   round(true); round(false); assert.equal(g.sudden, null); assert.equal(g.phase, 'play');
   round(false); assert.deepEqual(g.winners, [b]); assert.equal(g.phase, 'over');
 }
-console.log('sudden death: all pass');
+// --- everyone gets the same reward choices; owned jokers are blocked
+{
+  const g = new Game({ rnd });
+  const a = g.join('A').id, b = g.join('B').id, c = g.join('C').id;
+  g.act(a, { t: 'settings', settings: { target: 9, hands: 1, discards: 3 } });
+  g.act(a, { t: 'start' });
+  for (let r = 0; r < 6; r++) {
+    for (const id of [a, b, c]) g.act(id, { t: 'play', ids: [g.player(id).hand[0].id] });
+    for (const id of [a, b, c]) g.act(id, { t: 'continue' });
+    if (g.phase !== 'draft') break;
+    const key = (id) => g.player(id).offers.map((o) => o.kind + o.id).join();
+    assert.equal(key(a), key(b)); assert.equal(key(b), key(c));
+    assert.equal(g.player(a).offers.length, 3);
+    for (const id of [a, b, c]) {
+      const p = g.player(id);
+      const i = p.offers.findIndex((o) => !o.owned);
+      p.offers.forEach((o, k) => { if (o.owned) assert.equal(g.act(id, { t: 'pick', index: k }), 'You already have that joker'); });
+      assert.equal(g.act(id, { t: 'pick', index: i, replace: 0 }), null);
+      assert.equal(new Set(p.jokers).size, p.jokers.length, 'no duplicate jokers');
+    }
+  }
+}
+console.log('sudden death + fair rewards: all pass');
