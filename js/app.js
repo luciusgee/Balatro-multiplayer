@@ -678,7 +678,7 @@
     const set = S.view ? S.view.settings : { hands: 2, discards: 3, target: 3 };
     const pages = [
       ['Your hand', `<p>Each round you get 8 cards.</p>${cards([[13, 'S'], [13, 'H'], [9, 'D'], [6, 'C'], [2, 'S']])}
-        <p>Tap a card to select it. Tap again to unselect. You can select up to 5.</p>`],
+        <p>Tap a card to select it. Tap it again to deselect. You can pick up to 5.</p>`],
       ['Play or discard', `<p><b>Play hand</b> scores the selected cards.</p>
         <p><b>Discard</b> throws them away and you draw new ones.</p>
         <p>This game: <b>${set.hands}</b> hand${set.hands > 1 ? 's' : ''} and <b>${set.discards}</b> discard${set.discards > 1 ? 's' : ''} per round.</p>`],

@@ -293,3 +293,24 @@ label { display: block; color: var(--dim); margin: 8px 0; text-transform: upperc
 .tnav { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .tnav .btn { margin: 8px 0 4px; }
 .btn.howto { background: var(--blue); }
+
+/* --------------------------------------------------------- short screens (iPhone SE etc) */
+@media (max-height: 700px) {
+  #app { padding-top: max(4px, env(safe-area-inset-top)); }
+  .top { margin-bottom: 4px; }
+  .top .title { font-size: 17px; }
+  .scoreboard { margin-bottom: 4px; gap: 4px; }
+  .pl { padding: 2px 5px; }
+  .ps { display: none; }
+  .stat { padding: 2px 4px; }
+  .stat b { font-size: 19px; }
+  .jokers { min-height: 62px; margin: 5px 0; padding: 4px; }
+  .joker .ico { width: 30px; height: 30px; }
+  .jn { font-size: 10px; }
+  .preview { min-height: 0; padding: 5px; gap: 3px; }
+  .pv-name { font-size: 18px; }
+  .cm { font-size: 20px; }
+  .playedrow { margin: 3px 0 0; }
+  .bottom { padding-top: 22px; }
+  .actions .btn { font-size: 18px; padding: 9px 6px 7px; }
+}
