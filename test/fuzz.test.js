@@ -16,7 +16,7 @@ function check(g) {
     if (g.phase === 'play') {
       assert.ok(p.hand.length <= 8);
       assert.ok(p.handsLeft >= 0 && p.handsLeft <= 1 && p.discardsLeft >= 0 && p.discardsLeft <= g.settings.discards);
-      assert.ok(p.handWins < g.winsNeeded() || g.phase !== 'play', 'round should have ended');
+      assert.ok(g.handNo <= g.handsInRound(), 'too many hands in a round');
       if (!p.out && p.handsLeft > 0) assert.equal(p.hand.length, 8, 'hand not refilled');
       const cardIds = p.hand.map((c) => c.id);
       assert.equal(new Set(cardIds).size, cardIds.length, 'duplicate card in hand');
@@ -35,7 +35,7 @@ for (let n = 0; n < 1500; n++) {
   const names = ['A', 'B', 'C', 'D'].slice(0, np);
   const ids = names.map((nm) => g.join(nm, { token: nm }).id);
   const host = ids[0];
-  g.act(host, { t: 'settings', settings: { target: pick([1, 2, 3, 5]), wins: pick([1, 2, 3]), discards: pick([1, 2, 3, 4]) } });
+  g.act(host, { t: 'settings', settings: { target: pick([1, 2, 3, 5]), hands: pick([1, 2, 3, 5]), discards: pick([1, 2, 3, 4]) } });
   g.act(host, { t: 'start' });
   let steps = 0, sawSudden = false;
   while (g.phase !== 'over' && steps < 5000) {

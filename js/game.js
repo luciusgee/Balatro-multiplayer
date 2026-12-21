@@ -14,8 +14,9 @@
       opts = opts || {};
       this.rnd = opts.rnd || Math.random;
       this.phase = 'lobby';
-      // target: rounds to win the game. wins: hand wins to take a round.
-      this.settings = { target: 3, wins: 2, discards: 3 };
+      // target: rounds to win the game. hands: hands per round; the best
+      // total over those hands takes the round.
+      this.settings = { target: 3, hands: 3, discards: 3 };
       this.round = 0;
       this.handNo = 0; // hand number inside the round
       this.handSeq = 0; // counts every hand played, never resets
@@ -30,11 +31,11 @@
     static restore(data, opts) {
       const g = new Game(opts);
       Object.assign(g, data);
-      g.settings = Object.assign({ target: 3, wins: 2, discards: 3 }, data.settings);
-      delete g.settings.hands;
+      g.settings = Object.assign({ target: 3, hands: 3, discards: 3 }, data.settings);
+      delete g.settings.wins;
       g.handNo = g.handNo || 0;
       g.handSeq = g.handSeq || 0;
-      g.players.forEach((p) => { p.handWins = p.handWins || 0; p.handScore = p.handScore || 0; });
+      g.players.forEach((p) => { p.roundScore = p.roundScore || 0; p.handScore = p.handScore || 0; });
       g.players.forEach((p) => { p.connected = false; });
       if (g.phase === 'lobby') g.players = g.players.filter((p) => p.id === g.hostId);
       return g;
@@ -63,7 +64,7 @@
       const p = {
         id: 'p' + this.nextId++, name, connected: true, points: 0, token: (opts && opts.token) || null,
         jokers: [], levels: {}, handCounts: {},
-        hand: [], deck: [], handsLeft: 0, discardsLeft: 0, handScore: 0, handWins: 0, plays: [],
+        hand: [], deck: [], handsLeft: 0, discardsLeft: 0, handScore: 0, roundScore: 0, plays: [],
         ready: false, offers: null, picked: false,
       };
       this.players.push(p);
@@ -89,9 +90,9 @@
       switch (msg.t) {
         case 'settings':
           if (!isHost || this.phase !== 'lobby') return 'Only the host can change settings';
-          for (const k of ['target', 'wins', 'discards']) {
+          for (const k of ['target', 'hands', 'discards']) {
             const v = Number(msg.settings && msg.settings[k]);
-            if (Number.isInteger(v) && v >= 1 && v <= (k === 'wins' ? 5 : 20)) this.settings[k] = v;
+            if (Number.isInteger(v) && v >= 1 && v <= (k === 'hands' ? 5 : 20)) this.settings[k] = v;
           }
           return null;
         case 'start':
@@ -133,7 +134,7 @@
           this.reveal = null;
           this.winners = [];
           this.sudden = null;
-          for (const q of this.players) Object.assign(q, { points: 0, handWins: 0, handScore: 0, jokers: [], levels: {}, handCounts: {}, hand: [], plays: [], offers: null });
+          for (const q of this.players) Object.assign(q, { points: 0, roundScore: 0, handScore: 0, jokers: [], levels: {}, handCounts: {}, hand: [], plays: [], offers: null });
           return null;
         default: return 'Unknown action';
       }
@@ -143,7 +144,7 @@
       this.round = 0;
       this.winners = [];
       this.sudden = null;
-      for (const p of this.players) Object.assign(p, { points: 0, handWins: 0, jokers: [], levels: {}, handCounts: {} });
+      for (const p of this.players) Object.assign(p, { points: 0, roundScore: 0, jokers: [], levels: {}, handCounts: {} });
       this.startRound();
     }
 
@@ -158,14 +159,14 @@
         p.out = !!this.sudden && !this.sudden.includes(p.id); // watching sudden death
         if (!p.out) this.draw(p);
         p.discardsLeft = this.settings.discards;
-        p.handWins = 0;
+        p.roundScore = 0;
         p.offers = null;
         p.picked = false;
       }
       this.startHand();
     }
 
-    // Everyone plays one poker hand. Best score wins the hand.
+    // Everyone plays one poker hand. Scores add up over the round.
     startHand() {
       this.handNo++;
       this.handSeq++;
@@ -179,8 +180,8 @@
       }
     }
 
-    // Hand wins needed to take this round. Sudden death is a single hand.
-    winsNeeded() { return this.sudden ? 1 : this.settings.wins; }
+    // Hands in this round. Sudden death is a single hand.
+    handsInRound() { return this.sudden ? 1 : this.settings.hands; }
 
     draw(p) {
       while (p.hand.length < HAND_SIZE) {
@@ -211,6 +212,7 @@
       p.hand = p.hand.filter((c) => !ids.includes(c.id));
       p.handsLeft--;
       p.handScore = result.total;
+      p.roundScore += result.total;
       p.handCounts[result.hand] = (p.handCounts[result.hand] || 0) + 1;
       p.plays.push({ cards, result });
       this.draw(p);
@@ -268,13 +270,14 @@
     endHand() {
       const wasSudden = !!this.sudden;
       const playing = this.players.filter((p) => !p.out);
-      const best = Math.max(...playing.map((p) => p.handScore));
-      // A tie gives everyone tied the hand.
-      const winners = playing.filter((p) => p.handScore === best).map((p) => p.id);
-      for (const id of winners) this.player(id).handWins++;
-      const need = this.winsNeeded();
-      const roundWinners = playing.filter((p) => p.handWins >= need).map((p) => p.id);
-      const roundOver = roundWinners.length > 0;
+      // Best single hand this time, just for show.
+      const bestHand = Math.max(...playing.map((p) => p.handScore));
+      const winners = playing.filter((p) => p.handScore === bestHand).map((p) => p.id);
+      const need = this.handsInRound();
+      // After the last hand, the best total takes the round. A tie gives everyone tied the point.
+      const roundOver = this.handNo >= need;
+      const bestTotal = Math.max(...playing.map((p) => p.roundScore));
+      const roundWinners = roundOver ? playing.filter((p) => p.roundScore === bestTotal).map((p) => p.id) : [];
       if (roundOver && wasSudden) {
         // Sudden death: one winner ends the game, a tie goes again.
         if (roundWinners.length === 1) { this.player(roundWinners[0]).points++; this.winners = roundWinners; this.sudden = null; }
@@ -299,8 +302,8 @@
         sudden: wasSudden,
         suddenNext: this.sudden ? this.sudden.slice() : null,
         results: playing
-          .map((p) => ({ id: p.id, name: p.name, score: p.handScore, wins: p.handWins, plays: p.plays, jokers: p.jokers.slice() }))
-          .sort((a, b) => b.score - a.score),
+          .map((p) => ({ id: p.id, name: p.name, score: p.handScore, total: p.roundScore, plays: p.plays, jokers: p.jokers.slice() }))
+          .sort((a, b) => b.total - a.total || b.score - a.score),
       };
       this.phase = 'reveal';
       for (const p of this.players) p.ready = !p.connected;
@@ -338,16 +341,16 @@
         round: this.round,
         handNo: this.handNo,
         handSeq: this.handSeq,
-        need: this.winsNeeded(),
+        need: this.handsInRound(),
         you: id,
         hostId: this.hostId,
         players: this.players.map((p) => ({
-          id: p.id, name: p.name, connected: p.connected, points: p.points, handWins: p.handWins || 0, out: !!p.out,
+          id: p.id, name: p.name, connected: p.connected, points: p.points, roundScore: p.roundScore || 0, out: !!p.out,
           jokers: p.jokers, status: this.status(p),
         })),
         me: me && {
           hand: me.hand, handsLeft: me.handsLeft, discardsLeft: me.discardsLeft,
-          handScore: me.handScore, handWins: me.handWins || 0, plays: me.plays, levels: me.levels,
+          handScore: me.handScore, roundScore: me.roundScore || 0, plays: me.plays, levels: me.levels,
           handCounts: me.handCounts, jokers: me.jokers, offers: me.offers,
           picked: me.picked, ready: me.ready, deckCount: me.deck ? me.deck.length : 0, out: !!me.out,
         },

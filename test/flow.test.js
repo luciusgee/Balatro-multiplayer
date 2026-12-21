@@ -8,7 +8,7 @@ const rigHand = (g, id, cards) => { g.player(id).hand = cards.map((c, i) => ({ i
 // --- validation
 let g = new Game({ rnd });
 const A = g.join('A', { token: 't1' }).id, B = g.join('B', { token: 't2' }).id;
-g.act(A, { t: 'settings', settings: { target: 2, wins: 1, discards: 3 } });
+g.act(A, { t: 'settings', settings: { target: 2, hands: 1, discards: 3 } });
 g.act(A, { t: 'start' });
 assert.equal(g.player(A).discardsLeft, 3);
 const hA = g.player(A).hand;
@@ -61,7 +61,7 @@ assert.ok(g.join('Zed').id);
 assert.equal(g.join('Five').error, 'Room is full (4 players max)');
 g.setConnected(g.players[3].id, false); // leaving the lobby frees the seat
 assert.equal(g.players.length, 3);
-g.act(H, { t: 'settings', settings: { target: 3, wins: 1, discards: 3 } });
+g.act(H, { t: 'settings', settings: { target: 3, hands: 1, discards: 3 } });
 g.act(H, { t: 'start' });
 assert.ok(g.join('Newbie').error, 'no new players mid game');
 assert.ok(g.join('pat', { token: 'other' }).error, 'name taken while connected');
@@ -90,7 +90,7 @@ assert.equal(g.player(P).hand.length, 8);
 // --- full joker slots require a replacement; level ups stack
 g = new Game({ rnd });
 const J = g.join('J').id;
-g.act(J, { t: 'settings', settings: { target: 20, wins: 1, discards: 3 } });
+g.act(J, { t: 'settings', settings: { target: 20, hands: 1, discards: 3 } });
 g.act(J, { t: 'start' });
 const pj = g.player(J);
 pj.jokers = ['tip_jar', 'chip_stack', 'ruby', 'clover', 'pebble'];
@@ -137,7 +137,7 @@ console.log('flow: all pass');
 {
   const g = new Game({ rnd });
   const a = g.join('A').id, b = g.join('B').id, c = g.join('C').id;
-  g.act(a, { t: 'settings', settings: { target: 1, wins: 1, discards: 3 } });
+  g.act(a, { t: 'settings', settings: { target: 1, hands: 1, discards: 3 } });
   g.act(a, { t: 'start' });
   const rig = (id, cards) => { g.player(id).hand = cards.map((x, i) => ({ id: 900 + i, ...x })); };
   const go = (id) => assert.equal(g.act(id, { t: 'play', ids: [900] }), null);
@@ -180,7 +180,7 @@ console.log('flow: all pass');
 {
   const g = new Game({ rnd });
   const a = g.join('A').id, b = g.join('B').id;
-  g.act(a, { t: 'settings', settings: { target: 1, wins: 1, discards: 3 } });
+  g.act(a, { t: 'settings', settings: { target: 1, hands: 1, discards: 3 } });
   g.act(a, { t: 'start' });
   g.player(a).hand = [{ id: 900, r: 14, s: 'S' }]; g.player(b).hand = [{ id: 900, r: 14, s: 'H' }];
   g.act(a, { t: 'play', ids: [900] }); g.act(b, { t: 'play', ids: [900] });
@@ -196,7 +196,7 @@ console.log('flow: all pass');
 {
   const g = new Game({ rnd });
   const ids = ['A', 'B', 'C'].map((n) => g.join(n).id);
-  g.act(ids[0], { t: 'settings', settings: { target: 1, wins: 1, discards: 3 } });
+  g.act(ids[0], { t: 'settings', settings: { target: 1, hands: 1, discards: 3 } });
   g.act(ids[0], { t: 'start' });
   ids.forEach((id) => { g.player(id).hand = [{ id: 900, r: 9, s: 'S' }]; });
   ids.forEach((id) => g.act(id, { t: 'play', ids: [900] }));
@@ -208,7 +208,7 @@ console.log('flow: all pass');
 {
   const g = new Game({ rnd });
   const a = g.join('A').id, b = g.join('B').id;
-  g.act(a, { t: 'settings', settings: { target: 2, wins: 1, discards: 3 } });
+  g.act(a, { t: 'settings', settings: { target: 2, hands: 1, discards: 3 } });
   g.act(a, { t: 'start' });
   const round = (wa) => {
     g.player(a).hand = [{ id: 900, r: wa ? 14 : 2, s: 'S' }]; g.player(b).hand = [{ id: 900, r: wa ? 2 : 14, s: 'H' }];
@@ -223,7 +223,7 @@ console.log('flow: all pass');
 {
   const g = new Game({ rnd });
   const a = g.join('A').id, b = g.join('B').id, c = g.join('C').id;
-  g.act(a, { t: 'settings', settings: { target: 9, wins: 1, discards: 3 } });
+  g.act(a, { t: 'settings', settings: { target: 9, hands: 1, discards: 3 } });
   g.act(a, { t: 'start' });
   let differed = 0;
   for (let r = 0; r < 6; r++) {
@@ -246,7 +246,7 @@ console.log('flow: all pass');
 {
   const g = new Game({ rnd });
   const a = g.join('A').id, b = g.join('B').id, c = g.join('C').id;
-  g.act(a, { t: 'settings', settings: { target: 5, wins: 1, discards: 3 } });
+  g.act(a, { t: 'settings', settings: { target: 5, hands: 1, discards: 3 } });
   g.act(a, { t: 'start' });
   g.act(a, { t: 'play', ids: [g.player(a).hand[0].id] });
   g.act(b, { t: 'play', ids: [g.player(b).hand[0].id] });
@@ -267,62 +267,52 @@ console.log('flow: all pass');
   assert.equal(g.player(c).handsLeft, 1);
 }
 
-// --- rounds are first to 2 hand wins; discards last the round
+// --- a round is 3 hands; totals add up; discards last the round
 {
   const g = new Game({ rnd });
   const a = g.join('A').id, b = g.join('B').id;
-  assert.deepEqual(g.settings, { target: 3, wins: 2, discards: 3 }, 'defaults');
+  assert.deepEqual(g.settings, { target: 3, hands: 3, discards: 3 }, 'defaults');
   g.act(a, { t: 'start' });
   const A = g.player(a), B = g.player(b);
-  const best = (p) => p.hand.slice().sort((x, y) => y.r - x.r).slice(0, 1).map((c) => c.id); // one high card
-  // hand 1: A discards twice, then both play. Make A win by playing a better hand.
   assert.equal(g.act(a, { t: 'discard', ids: [A.hand[0].id] }), null);
   assert.equal(g.act(a, { t: 'discard', ids: [A.hand[0].id] }), null);
   assert.equal(A.discardsLeft, 1);
-  const keep = A.hand.slice(5).map((c) => c.id);
-  g.act(a, { t: 'play', ids: A.hand.slice(0, 5).map((c) => c.id) });
-  assert.equal(g.act(a, { t: 'play', ids: [A.hand[0].id] }), 'You have played this hand');
-  assert.equal(g.act(a, { t: 'discard', ids: [A.hand[0].id] }), 'You have played this hand');
-  keep.forEach((id) => assert.ok(A.hand.some((c) => c.id === id), 'unplayed cards stay in hand'));
-  g.act(b, { t: 'play', ids: best(B) });
-  assert.equal(g.phase, 'reveal');
-  assert.equal(g.reveal.hand, 1);
-  const w1 = g.reveal.winners;
-  assert.equal(g.reveal.roundOver, false, 'one hand win is not enough');
-  g.act(a, { t: 'continue' }); g.act(b, { t: 'continue' });
-  assert.equal(g.phase, 'play', 'next hand, no rewards yet');
-  assert.equal(g.round, 1);
-  assert.equal(g.handNo, 2);
-  assert.equal(A.discardsLeft, 1, 'discards carry over to the next hand');
-  assert.equal(A.hand.length, 8);
-  // keep playing hands until someone has 2 wins
-  let hands = 1;
-  while (g.phase !== 'draft') {
-    for (const id of [a, b]) { const p = g.player(id); g.act(id, { t: 'play', ids: p.hand.slice(0, 1 + (id === a ? 4 : 0)).map((c) => c.id) }); }
+  const tot = { [a]: 0, [b]: 0 };
+  for (let h = 1; h <= 3; h++) {
+    assert.equal(g.phase, 'play');
+    assert.equal(g.handNo, h);
+    assert.equal(g.round, 1);
+    if (h > 1) assert.equal(A.discardsLeft, 1, 'discards carry over to the next hand');
+    const keep = A.hand.slice(5).map((c) => c.id);
+    for (const [id, n] of [[a, 5], [b, 1]]) {
+      const p = g.player(id);
+      assert.equal(g.act(id, { t: 'play', ids: p.hand.slice(0, n).map((c) => c.id) }), null);
+      tot[id] += p.plays[0].result.total;
+    }
+    keep.forEach((id) => assert.ok(A.hand.some((c) => c.id === id), 'unplayed cards stay in hand'));
     assert.equal(g.phase, 'reveal');
-    hands++;
-    const done = g.reveal.roundOver;
-    if (done) assert.ok(g.reveal.roundWinners.every((id) => g.player(id).handWins >= 2));
-    else assert.ok([A, B].every((p) => p.handWins < 2));
+    assert.equal(A.roundScore, tot[a], 'scores add up');
+    assert.equal(B.roundScore, tot[b]);
+    assert.equal(g.reveal.roundOver, h === 3, 'round ends after hand 3, not before');
+    assert.equal(A.points + B.points, h === 3 ? (tot[a] === tot[b] ? 2 : 1) : 0);
     g.act(a, { t: 'continue' }); g.act(b, { t: 'continue' });
-    if (!done) assert.equal(g.phase, 'play');
   }
-  assert.ok(hands >= 2 && hands <= 3, 'best of 3 with two players: ' + hands);
-  assert.equal(A.points + B.points >= 1, true);
+  const winner = tot[a] >= tot[b] ? A : B;
+  assert.equal(winner.points, 1, 'best total takes the round');
+  assert.equal(g.phase, 'draft');
   g.act(a, { t: 'pick', index: -1 }); g.act(b, { t: 'pick', index: -1 });
   assert.equal(g.round, 2);
   assert.equal(g.handNo, 1);
   assert.equal(A.discardsLeft, 3, 'discards reset on a new round');
-  assert.equal(A.handWins, 0);
+  assert.equal(A.roundScore, 0, 'totals reset on a new round');
   assert.equal(A.deck.length, 44, 'fresh deck on a new round');
-  void w1;
 }
 
 // --- a long round never runs out of cards
 {
   const g = new Game({ rnd });
   const a = g.join('A').id;
-  g.act(a, { t: 'settings', settings: { target: 1, wins: 5, discards: 20 } });
+  g.act(a, { t: 'settings', settings: { target: 1, hands: 5, discards: 20 } });
   g.act(a, { t: 'start' });
   const A = g.player(a);
   for (let i = 0; i < 20; i++) { assert.equal(g.act(a, { t: 'discard', ids: A.hand.slice(0, 5).map((c) => c.id) }), null); assert.equal(A.hand.length, 8); }
@@ -330,4 +320,4 @@ console.log('flow: all pass');
   assert.equal(new Set(ids).size, 8);
   ids.forEach((id) => assert.ok(!A.deck.some((c) => c.id === id), 'held cards not in the new deck'));
 }
-console.log('sudden death + rewards + dropouts + rounds: all pass');
+console.log('sudden death + rewards + dropouts + 3-hand rounds: all pass');

@@ -257,7 +257,7 @@
       <div class="pl ${p.id === v.you ? 'me' : ''} ${p.connected ? '' : 'off'}">
         <div class="pn">${esc(p.name)}</div>
         <div class="pips">${Array.from({ length: t }, (_, i) => `<i class="${i < p.points ? 'on' : ''}"></i>`).join('')}</div>
-        ${v.phase === 'lobby' || v.phase === 'over' || p.out || v.sudden ? '' : `<div class="hwt">Hands ${p.handWins}/${v.need}</div>`}
+        ${v.phase === 'lobby' || v.phase === 'over' || p.out || v.sudden ? '' : `<div class="hwt">Total ${fmt(p.roundScore)}</div>`}
         <div class="ps">${esc(p.status)}</div>
       </div>`).join('')}</div>`;
   }
@@ -344,7 +344,7 @@
     app.innerHTML = `
       <div class="home">
         <div class="logo"><div class="fan"><img src="assets/cards/card_spades_A.png" alt=""><img src="assets/cards/card_joker_red.png" alt=""><img src="assets/cards/card_hearts_K.png" alt=""></div><h1>Joker Royale</h1></div>
-        <p class="tag">2 to 4 players. Best hand wins. Win hands to take rounds.</p>
+        <p class="tag">2 to 4 players. Best total over 3 hands takes the round.</p>
         ${error ? `<div class="err">${esc(error)}</div>` : ''}
         <label>Your name<input id="name" maxlength="14" value="${esc(store.name)}" placeholder="Name" autocomplete="nickname"></label>
         <div class="box">
@@ -408,7 +408,7 @@
           ${Array.from({ length: 4 - v.players.length }, () => '<li class="empty">waiting...</li>').join('')}</ul>
         <h3>Rules ${isHost ? '' : '<small>(host picks)</small>'}</h3>
         ${opt('target', [3, 5, 7, 10], 'Rounds to win')}
-        ${opt('wins', [1, 2, 3], 'Hands to win a round')}
+        ${opt('hands', [1, 2, 3, 5], 'Hands per round')}
         ${opt('discards', [1, 2, 3, 4], 'Discards per round')}
         <button class="btn howto" data-act="rules">How to play</button>
         ${isHost
@@ -455,14 +455,14 @@
       ${scoreboardHTML(v)}
       ${v.sudden ? `<div class="sudden">${me.out ? `${names(v.sudden).replace(/ vs /g, ' and ')} are tied. You're watching this round.` : 'Tied on points. Best hand wins the game.'}</div>` : ''}
       <div class="stats">
-        <div class="stat"><span>Hand</span><b>${v.handNo}</b></div>
-        <div class="stat"><span>Hand wins</span><b class="blue-t">${me.handWins}/${v.need}</b></div>
+        <div class="stat"><span>Hand</span><b>${v.handNo}/${v.need}</b></div>
+        <div class="stat"><span>Round score</span><b class="blue-t">${fmt(me.roundScore)}</b></div>
         <button class="stat btnlike" data-act="hands"><span>Info</span><b>?</b></button>
       </div>
       <div class="jokers">${me.jokers.length ? me.jokers.map((j, i) => jokerHTML(j, '', i)).join('') : '<div class="nojk">No jokers</div>'}
         <div class="jcount">${me.jokers.length}/${Game.MAX_JOKERS}</div></div>
       <div class="preview">${me.out ? '<div class="pv-name">Watching</div><div class="dim">Results show when they finish</div>'
-        : done ? `<div class="pv-name">${last ? `${R.HAND_BY_ID[last.result.hand].name}: ${fmt(me.handScore)}` : 'Skipped'}</div><div class="dim">Waiting for other players</div>` : preview}</div>
+        : done ? `<div class="pv-name">${last ? `${R.HAND_BY_ID[last.result.hand].name}: ${fmt(me.handScore)}` : 'Skipped'}</div><div class="dim">Round total ${fmt(me.roundScore)}. Waiting for other players</div>` : preview}</div>
       ${hostDropButton(v)}
       ${done ? '' : `
       <div class="bottom">
@@ -503,14 +503,17 @@
     // "You win", "Ana wins", "Ana & Ben win"
     const who = (ids) => (ids.length === 1 && ids[0] === v.you && S.mode !== 'local' ? 'You win'
       : `${esc(ids.map(nameOf).join(' & '))} win${ids.length > 1 ? '' : 's'}`);
-    const handLine = rv.winners.length > 1 ? `${esc(rv.winners.map(nameOf).join(' & '))} tie hand ${rv.hand}` : `${who(rv.winners)} hand ${rv.hand}`;
+    const leadIds = rv.results.filter((r) => r.total === rv.results[0].total).map((r) => r.id);
+    const leadLine = leadIds.length > 1 ? `${esc(leadIds.map(nameOf).join(' & '))} are level`
+      : leadIds[0] === v.you && S.mode !== 'local' ? 'You lead' : `${esc(nameOf(leadIds[0]))} leads`;
+    const totals = `Best total after ${rv.need} hand${rv.need > 1 ? 's' : ''} takes the round.`;
     let head, sub = '';
-    if (v.winners.length) { head = `${who(v.winners)} the game`; sub = rv.sudden ? '' : handLine; }
+    if (v.winners.length) { head = `${who(v.winners)} the game`; sub = ''; }
     else if (rv.suddenNext) {
       head = rv.sudden ? 'Still tied. Sudden death again' : 'Tied on points. Sudden death';
       sub = `${rv.suddenNext.map((id) => esc(nameOf(id))).join(' vs ')}. One hand, best score wins the game. Everyone else watches.`;
-    } else if (rv.roundOver) { head = `${who(rv.roundWinners)} round ${rv.round}`; sub = handLine; }
-    else { head = handLine; sub = `First to ${rv.need} hand wins takes the round.`; }
+    } else if (rv.roundOver) { head = `${who(rv.roundWinners)} round ${rv.round}`; sub = `Totals after ${rv.need} hand${rv.need > 1 ? 's' : ''}.`; }
+    else { head = `${leadLine} after hand ${rv.hand} of ${rv.need}`; sub = totals; }
     patch(`
       ${header(v, rv.sudden ? 'Sudden death' : `Round ${rv.round}`)}
       ${scoreboardHTML(v)}
@@ -518,7 +521,7 @@
       ${sub ? `<p class="tag">${sub}</p>` : ''}
       <div class="results">${rv.results.map((r, i) => `
         <div class="res ${winners.has(r.id) ? 'win' : ''}">
-          <div class="rh"><span class="rank">#${i + 1}</span><b>${esc(r.name)}</b>${rv.sudden ? '' : `<span class="rw">${r.wins}/${rv.need}</span>`}<span class="rs">${fmt(r.score)}</span></div>
+          <div class="rh"><span class="rank">#${i + 1}</span><b>${esc(r.name)}</b>${rv.need > 1 ? `<span class="rw">+${fmt(r.score)}</span>` : ''}<span class="rs">${fmt(r.total)}</span></div>
           ${r.plays.length ? '' : '<div class="dim">Missed this hand</div>'}
           ${r.plays.map((p) => `<div class="rp">
             <div class="rcards">${p.cards.map((c) => cardHTML(c, 'tiny ' + (p.result.scoringIds.includes(c.id) ? '' : 'dim'))).join('')}</div>
@@ -616,7 +619,7 @@
 
   function renderLocalSetup() {
     const saved = JSON.parse(localStorage.getItem('jr-local-names') || '[]');
-    const set = Object.assign({ target: 3, wins: 2, discards: 3 }, JSON.parse(localStorage.getItem('jr-local-set') || '{}'));
+    const set = Object.assign({ target: 3, hands: 3, discards: 3 }, JSON.parse(localStorage.getItem('jr-local-set2') || '{}'));
     const opt = (key, values, label) => `
       <div class="opt"><span>${label}</span><div class="seg">${values.map((x) =>
         `<button class="${set[key] === x ? 'on' : ''}" data-k="${key}" data-v="${x}">${x}</button>`).join('')}</div></div>`;
@@ -628,14 +631,14 @@
         ${[0, 1, 2, 3].map((i) => `<input class="pname" maxlength="14" placeholder="Player ${i + 1}${i > 1 ? ' (optional)' : ''}" value="${esc(saved[i] || '')}">`).join('')}
         <h3>Rules</h3>
         ${opt('target', [3, 5, 7, 10], 'Rounds to win')}
-        ${opt('wins', [1, 2, 3], 'Hands to win a round')}
+        ${opt('hands', [1, 2, 3, 5], 'Hands per round')}
         ${opt('discards', [1, 2, 3, 4], 'Discards per round')}
         <button class="btn howto" data-act="rules">How to play</button>
         <button class="btn orange" data-act="go">Start</button>
       </div>`;
     app.querySelectorAll('.seg button').forEach((el) => el.addEventListener('click', () => {
       set[el.dataset.k] = Number(el.dataset.v);
-      localStorage.setItem('jr-local-set', JSON.stringify(set));
+      localStorage.setItem('jr-local-set2', JSON.stringify(set));
       el.parentNode.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el));
     }));
     bind({
@@ -825,7 +828,7 @@
     const order = rv.results.slice().reverse();
     fxSkip = false;
     fx.hidden = false;
-    fx.innerHTML = `<div class="fxbox"><div class="fxhand">${rv.sudden ? 'Sudden death' : `Round ${rv.round}<br>Hand ${rv.hand}`}</div><div class="fxhint">tap to skip</div></div>`;
+    fx.innerHTML = `<div class="fxbox"><div class="fxhand">${rv.sudden ? 'Sudden death' : `Round ${rv.round}<br>Hand ${rv.hand} of ${rv.need}`}</div><div class="fxhint">tap to skip</div></div>`;
     await sleep(1100);
     let skipAll = fxSkip;
     for (const r of order) {
@@ -893,7 +896,7 @@
   // the lobby and close it when they're ready.
   function showRules(start) {
     const cards = (list) => `<div class="tcards">${list.map(([r, su]) => cardHTML({ r, s: su, id: -1 }, 'tiny')).join('')}</div>`;
-    const set = Object.assign({ target: 3, wins: 2, discards: 3 }, S.view ? S.view.settings : {});
+    const set = Object.assign({ target: 3, hands: 3, discards: 3 }, S.view ? S.view.settings : {});
     const pages = [
       ['Your hand', `<p>You hold 8 cards.</p>${cards([[13, 'S'], [13, 'H'], [9, 'D'], [6, 'C'], [2, 'S']])}
         <p>Tap a card to select it. Tap it again to deselect. You can pick up to 5.</p>`],
@@ -913,8 +916,9 @@
         <p><span class="mult sm">+4 Mult</span> adds to Mult. <span class="mult sm">x2 Mult</span> multiplies it.</p>
         <p>Pair of Kings with Gold Coin: <span class="chips sm">30</span> x <span class="mult sm">2 + 4</span> = <b>180</b></p>
         <p>x Mult always counts last, so it multiplies everything else.</p>`],
-      ['Winning', `<p>Everyone plays a hand at the same time, each with their own shuffled deck. Then all the hands are shown. Highest score wins the hand. A tie gives everyone tied the win.</p>
-        <p>First to <b>${set.wins}</b> hand win${set.wins > 1 ? 's' : ''} takes the round. Your cards carry over between hands. A new round gives everyone a fresh deck.</p>
+      ['Winning', `<p>Everyone plays a hand at the same time, each with their own shuffled deck. Then all the hands are shown.</p>
+        <p>A round is <b>${set.hands}</b> hand${set.hands > 1 ? 's' : ''}. Your scores add up over the round. Highest total takes the round and gets a point. A tie gives everyone tied a point.</p>
+        <p>Your cards carry over between hands. A new round gives everyone a fresh deck and resets the totals.</p>
         <p>After each round everyone gets 3 random rewards and picks one: a joker, or a level up that makes a poker hand score more.</p>
         <p>First to <b>${set.target}</b> round${set.target > 1 ? 's' : ''} wins the game.</p>
         <p>If two or more players get there together, they play sudden death: one hand between just them, repeated until one wins.</p>`],

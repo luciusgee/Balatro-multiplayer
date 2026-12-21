@@ -32,7 +32,7 @@ const g = new Game({ rnd });
 const a = g.join('Ann').id, b = g.join('Bob').id, d = g.join('Cat').id;
 assert.ok(g.join('ann').error);
 assert.equal(g.act(b, { t: 'start' }), 'Only the host can start');
-g.act(a, { t: 'settings', settings: { target: 3, wins: 2, discards: 2 } });
+g.act(a, { t: 'settings', settings: { target: 3, hands: 3, discards: 2 } });
 g.act(a, { t: 'start' });
 let rounds = 0;
 while (g.phase !== 'over' && rounds < 200) {
