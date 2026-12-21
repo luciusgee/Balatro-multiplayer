@@ -852,7 +852,7 @@
         <p>x Mult always counts last, so it multiplies everything else.</p>`],
       ['Winning', `<p>Everyone plays at the same time, each with their own shuffled deck.</p>
         <p>When all hands are played, scores are revealed. Highest total wins the round and gets a point. A tie gives everyone tied a point.</p>
-        <p>After each round everyone gets the same 3 rewards to choose from and picks one: a joker, or a level up that makes a poker hand score more.</p>
+        <p>After each round everyone gets 3 random rewards and picks one: a joker, or a level up that makes a poker hand score more.</p>
         <p>First to <b>${set.target}</b> point${set.target > 1 ? 's' : ''} wins.</p>
         <p>If two or more players reach it on the same points, they play sudden death: one more round between just them, repeated until one wins.</p>`],
       ['Staying connected', `<p>The host's phone runs the game. Host: keep the game open and the screen on.</p>

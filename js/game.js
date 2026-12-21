@@ -255,10 +255,9 @@
       if (this.winners.length) { this.phase = 'over'; return; }
       if (this.sudden) { this.startRound(); return; } // no rewards in sudden death
       this.phase = 'draft';
-      // Same three choices for everyone, so nobody gets luckier rewards.
-      const offers = R.makeOffers(3, [], this.rnd);
+      // Everyone gets their own random choices, never a joker they already have.
       for (const p of this.players) {
-        p.offers = offers.map((o) => ({ ...o, owned: o.kind === 'joker' && p.jokers.includes(o.id) }));
+        p.offers = R.makeOffers(3, p.jokers, this.rnd);
         p.picked = !p.connected;
       }
       this.maybeAdvance();
