@@ -381,3 +381,13 @@ label { display: block; color: var(--dim); margin: 8px 0; text-transform: upperc
 .avscroll .avgrid { margin: 0 0 40px; }
 .ticker { margin: 10px 0; padding: 10px 12px; min-height: 64px; display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 1.45; }
 .ticker b { color: var(--gold); font-size: 11px; text-transform: uppercase; }
+.gloat { display: flex; align-items: center; gap: 8px; margin: 8px 0; animation: gloatin .35s steps(4); }
+.gloat .bubble { position: relative; background: #f4ecd8; color: var(--ink); padding: 8px 10px; border: var(--px) solid var(--ink); font-size: 15px; line-height: 1.35; word-break: break-word; flex: 1; }
+.gloat .bubble::before { content: ''; position: absolute; left: -10px; top: 50%; margin-top: -6px; border: 6px solid transparent; border-right: 6px solid var(--ink); }
+.gloat .bubble small { display: block; font-size: 11px; color: #6b5a3a; margin-top: 2px; }
+.gloatbtn { width: 100%; margin: 4px 0 10px; text-transform: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@keyframes gloatin { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.kickbar { display: flex; align-items: center; gap: 6px; padding: 8px; margin: 8px 0; font-size: 13px; flex-wrap: wrap; }
+.kickbar span { flex: 1 1 100%; }
+.kickbar .btn { flex: 1; margin: 0; }
+.pl.off .ps { color: #f58e96; }

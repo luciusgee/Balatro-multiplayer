@@ -18,6 +18,8 @@
       if (!t) { t = Math.random().toString(36).slice(2) + Date.now().toString(36); sessionStorage.setItem('jr-token', t); }
       return t;
     },
+    get gloat() { return localStorage.getItem('jr-gloat') || ''; },
+    set gloat(v) { localStorage.setItem('jr-gloat', v); },
     get avatar() { return localStorage.getItem('jr-avatar') || ''; },
     set avatar(v) { localStorage.setItem('jr-avatar', v); },
     get hostSave() { try { return JSON.parse(localStorage.getItem('jr-host') || 'null'); } catch (e) { return null; } },
@@ -66,7 +68,7 @@
     } else {
       code = newCode();
       game = new Game();
-      S.myId = game.join(name, { token: store.token, avatar: store.avatar }).id;
+      S.myId = game.join(name, { token: store.token, avatar: store.avatar, gloat: store.gloat }).id;
     }
     S.game = game;
     S.code = code;
@@ -93,7 +95,7 @@
     conn.onData((d) => {
       if (!d || typeof d !== 'object') return;
       if (d.t === 'hello') {
-        const r = S.game.join(d.name, { token: d.token, avatar: d.avatar });
+        const r = S.game.join(d.name, { token: d.token, avatar: d.avatar, gloat: d.gloat });
         if (r.error) { conn.send({ t: 'error', msg: r.error, fatal: true }); setTimeout(() => conn.close(), 500); return; }
         pid = r.id;
         const old = S.conns.get(pid);
@@ -171,7 +173,7 @@
       S.conn = null;
       reconnectLoop(name);
     });
-    conn.send({ t: 'hello', name, token: store.token, avatar: store.avatar });
+    conn.send({ t: 'hello', name, token: store.token, avatar: store.avatar, gloat: store.gloat });
   }
 
   async function reconnectLoop(name) {
@@ -407,6 +409,7 @@
   // ------------------------------------------------------------ lobby
   function renderLobby(v) {
     const isHost = v.you === v.hostId;
+    const myGloat = (v.players.find((p) => p.id === v.you) || {}).gloat || '';
     const link = location.origin + location.pathname + '?room=' + S.code + (Net.isLocal ? '&local=1' : '');
     const opt = (key, values, label) => `
       <div class="opt"><span>${label}</span><div class="seg">${values.map((x) =>
@@ -422,6 +425,7 @@
         <h3>Players ${v.players.length}/4</h3>
         <ul class="plist">${v.players.map((p) => `<li ${p.id === v.you ? 'data-act="pickav"' : ''}>${avatar(p.avatar, 'sm')}${esc(p.name)}${p.id === v.you ? ' <em>you</em>' : ''}${p.id === v.hostId ? ' <em>host</em>' : ''}${p.id === v.you ? '<span class="change">Change</span>' : ''}</li>`).join('')}
           ${Array.from({ length: 4 - v.players.length }, () => '<li class="empty">waiting...</li>').join('')}</ul>
+        <button class="btn ghost small gloatbtn" data-act="gloat">${myGloat ? `Your gloat: "${esc(myGloat)}"` : 'Set your gloat (what you say when you win)'}</button>
         <h3>Rules ${isHost ? '' : '<small>(host picks)</small>'}</h3>
         ${opt('target', [3, 5, 7, 10], 'Rounds to win')}
         ${opt('hands', [1, 2, 3, 5], 'Hands per round')}
@@ -432,6 +436,12 @@
           : '<p class="tag">Waiting for the host to start</p>' + tickerHTML(v)}
       </div>`);
     bind({
+      gloat() {
+        const t = prompt('Your gloat. Shown to everyone when you win a round or the game.', myGloat);
+        if (t === null) return;
+        store.gloat = t.trim().slice(0, 60);
+        act({ t: 'gloat', text: store.gloat });
+      },
       pickav() {
         const taken = v.players.filter((p) => p.id !== v.you).map((p) => p.avatar);
         showAvatarPicker(taken, (id) => { store.avatar = id; act({ t: 'avatar', id }); });
@@ -548,6 +558,7 @@
       ${done ? scoreboardHTML(v) : ''}
       <div class="winline">${done ? head : rv.roundOver ? `Round ${rv.round} results` : `Hand ${rv.hand} results`}</div>
       ${done && sub ? `<p class="tag">${sub}</p>` : ''}
+      ${done ? gloatHTML(v, v.winners.length ? v.winners : rv.roundOver && !rv.suddenNext ? rv.roundWinners : []) : ''}
       <div class="results">${rv.results.map((r, i) => `
         <div class="res ${done && winners.has(r.id) ? 'win' : ''} ${hiddenRow(i) ? 'unseen' : ''}">
           <div class="rh">${avatar(r.avatar || avatarOf(v, r.id), (i > 0 && S.crushed[rv.seq] >= i ? 'smashed' : '') + (done && r.id === leaderOf(v) ? ' glow' : ''))}<span class="rank">#${i + 1}</span><b>${esc(r.name)}</b>${rv.need > 1 ? `<span class="rw">+${fmt(r.score)}</span>` : ''}<span class="rs">${fmt(r.total)}</span></div>
@@ -573,18 +584,34 @@
     });
   }
 
+  // Someone dropping out just shows a toast and OFFLINE on their tile. The
+  // host only gets a kick button once everyone else is stuck waiting on
+  // them for a while.
+  const KICK_AFTER = 30000;
+  S.offSince = {};
   function hostDropButton(v) {
-    if (S.mode !== 'host' || !v.players.some((p) => !p.connected)) return '';
-    const off = v.players.filter((p) => !p.connected).map((p) => esc(p.name)).join(' and ');
-    return `<p class="tag">${off} dropped out. Wait for them to come back, or:</p>
-      <button class="btn ghost small" data-act="skipoff">Carry on without them for now</button>
-      <button class="btn ghost small" data-act="drop">Remove them from the game</button>`;
+    if (S.mode !== 'host') return '';
+    for (const p of v.players) {
+      if (p.connected) delete S.offSince[p.id];
+      else if (!S.offSince[p.id]) S.offSince[p.id] = Date.now();
+    }
+    const others = v.players.filter((p) => p.connected);
+    if (others.some((p) => p.waitingOn)) return '';
+    const stuck = v.players.filter((p) => !p.connected && p.waitingOn && Date.now() - S.offSince[p.id] > KICK_AFTER);
+    if (!stuck.length) return '';
+    const names = stuck.map((p) => esc(p.name)).join(' and ');
+    return `<div class="kickbar box"><span>Waiting on ${names}. They're offline.</span>
+      <button class="btn ghost small" data-act="skipoff">Skip them</button>
+      <button class="btn red small" data-act="drop">Kick</button></div>`;
   }
+  setInterval(() => {
+    if (S.mode === 'host' && S.view && S.view.players.some((p) => !p.connected)) render();
+  }, 5000);
   function skipOffline() {
-    if (confirm('Carry on without the players who dropped out? They stay in the game but miss this turn.')) act({ t: 'skipOffline' });
+    if (confirm('Skip them this turn? They stay in the game and can come back.')) act({ t: 'skipOffline' });
   }
   function dropOffline() {
-    if (confirm('Remove players who are offline? They can no longer rejoin this game.')) act({ t: 'dropOffline' });
+    if (confirm('Kick players who are offline? They can no longer rejoin this game.')) act({ t: 'dropOffline' });
   }
 
   // ------------------------------------------------------------ draft
@@ -848,6 +875,7 @@
       <div class="over">
         <div class="trophy">${icon('champion', 'big')}</div>
         <h2>${w.id === v.you && S.mode !== 'local' ? 'You win!' : esc(w.name) + ' wins!'}</h2>
+        ${gloatHTML(v, [w.id])}
         <ol class="final">${ranked.map((p) => `<li class="${p.id === w.id ? 'win' : ''}">${avatar(p.avatar, 'sm' + (p.id === w.id ? ' glow' : ''))}<b>${esc(p.name)}</b><span>${p.points} ${p.points === 1 ? 'pt' : 'pts'}</span>
           <span class="rj">${jokerIcons(p.jokers)}</span></li>`).join('')}</ol>
         ${S.mode === 'local' ? '<button class="btn orange" data-act="again">Play again</button><button class="btn ghost" data-act="home">Change players</button>'
@@ -1021,21 +1049,28 @@
     S.crushed[rv.seq] = n;
   }
 
+  // The winner's line, in a speech bubble under their name.
+  function gloatHTML(v, ids) {
+    return ids.map((id) => v.players.find((p) => p.id === id)).filter((p) => p && p.gloat)
+      .map((p) => `<div class="gloat">${avatar(p.avatar, 'sm')}<div class="bubble">"${esc(p.gloat)}"<small>${esc(p.name)}</small></div></div>`).join('');
+  }
+
   // Things to read while waiting on other players. Picked by the clock, so
   // every redraw shows the same line and it moves on every few seconds.
   const TIPS = [
-    'Jokers that add Mult are worth more once you have lots of Chips, and the other way round.',
-    'x Mult jokers kick in last, after every + bonus.',
-    'Discards last the whole round. Spend them early to chase a Flush or Straight.',
-    'Cards you keep carry over to your next hand in the round.',
-    'A bad build? Gamble a joker or reroll your choices on the rewards screen.',
-    'Coins add up all game. Rare jokers take a few rounds of saving.',
-    'You can swap a joker for a new one every round, even with free slots.',
-    'Levelling up the hand you play most is a safe pick.',
-    'Pocket Watch loves unused discards. Play fast and keep them.',
-    'Tap a joker to see what it does. Tap a hand in Poker hands to see an example.',
-    'Pebble wants small hands. Cannonball wants all 5 cards.',
-    'The round goes to the best total, not the best single hand.',
+    'Got 4 of one suit? Discard the rest and go for the Flush.',
+    'Discards are for the whole round, not each hand.',
+    'Cards you don\'t play stay in your hand for the next hand.',
+    'Rubbish jokers? Gamble one on the rewards screen.',
+    'A rare joker in the shop takes a few rounds of saving.',
+    'Pebble only works if you play 3 cards or fewer.',
+    'Cannonball needs all 5 cards played.',
+    'Pocket Watch gives more Mult the fewer discards you use.',
+    'Tap any joker to see what it does.',
+    'Forgot what a Full House is? Info, then tap the hand.',
+    'The round goes to whoever has the most after all the hands.',
+    'Level up the hand you play most.',
+    'x Mult jokers go last, so they hit hardest.',
   ];
   function tickerItems(v) {
     const items = TIPS.map((t) => ['Tip', t]);
@@ -1046,8 +1081,8 @@
     const lead = leaderOf(v);
     const need = v.settings && v.settings.target;
     v.players.forEach((p) => {
-      if (need && p.points === need - 1) items.push(['Watch out', `${p.name} is one point from winning`]);
-      else if (p.id === lead) items.push(['Leader', `${p.name} is out in front on ${p.points} point${p.points === 1 ? '' : 's'}`]);
+      if (need && p.points === need - 1) items.push(['Watch out', `${p.name} needs one more point to win`]);
+      else if (p.id === lead) items.push(['Leader', `${p.name} is top on ${p.points} point${p.points === 1 ? '' : 's'}`]);
     });
     return items;
   }
@@ -1168,7 +1203,7 @@
       ['Scoring', `<p>Your poker hand gives starting <span class="chips sm">Chips</span> and <span class="mult sm">Mult</span>.</p>
         <p>The cards that make the hand add their value to Chips. 2 to 10 = face value, J Q K = 10, A = 11.</p>
         ${cards([[13, 'S'], [13, 'H']])}
-        <p>Pair of Kings: <span class="chips sm">10 + 10 + 10</span> x <span class="mult sm">2</span> = <b>60</b></p>
+        <p>Pair of Kings: <span class="chips sm">25 + 10 + 10</span> x <span class="mult sm">4</span> = <b>180</b></p>
         <p>Cards that aren't part of the hand don't score.</p>`],
       ['Poker hands', `<p>Tap a hand to see what it looks like.</p><table class="htable">${handRows((h) => `<td class="hn">${h.name}</td>
         <td><span class="chips sm">${h.chips}</span>x<span class="mult sm">${h.mult}</span></td>`, 2)}</table>
@@ -1176,7 +1211,7 @@
       ['Jokers', `<div class="tjokers">${jokerHTML('tip_jar')}${jokerHTML('wildfire')}</div>
         <p>Jokers boost every hand you play. You can hold 5.</p>
         <p><span class="mult sm">+4 Mult</span> adds to Mult. <span class="mult sm">x2 Mult</span> multiplies it.</p>
-        <p>Pair of Kings with Gold Coin: <span class="chips sm">30</span> x <span class="mult sm">2 + 4</span> = <b>180</b></p>
+        <p>Pair of Kings with Gold Coin: <span class="chips sm">45</span> x <span class="mult sm">4 + 4</span> = <b>360</b></p>
         <p>x Mult always counts last, so it multiplies everything else.</p>`],
       ['Winning', `<p>Everyone plays a hand at the same time, each with their own shuffled deck. Then all the hands are shown.</p>
         <p>A round is <b>${set.hands}</b> hand${set.hands > 1 ? 's' : ''}. Your scores add up over the round. Highest total takes the round and gets a point. A tie gives everyone tied a point.</p>
@@ -1184,6 +1219,7 @@
         <p>After each round everyone gets 3 random rewards and picks one: a joker, or a level up that makes a poker hand score more.</p>
         <p>Don't like your jokers? Each round you can swap one for the joker on offer, reroll your 3 choices once, and gamble one joker once to turn it into a random one.</p>
         <p>You also earn coins every round: 500 for 1st, 450 for 2nd, 400 for 3rd, 350 for 4th. Coins add up over the game. Spend them in the Shop, the 4th tile on the rewards screen, on one extra joker or level up per round.</p>
+        <p>In the lobby, tap your name to pick an avatar, and set a gloat: a line everyone sees when you win a round. Whoever leads the game glows.</p>
         <p>Shop prices: level up 500, common joker 800, uncommon 1,200, rare 1,800. Rerolling the shop costs 150, then 50 more each time that round.</p>
         <p>First to <b>${set.target}</b> round${set.target > 1 ? 's' : ''} wins the game.</p>
         <p>If two or more players get there together, they play sudden death: one hand between just them, repeated until one wins.</p>`],

@@ -8,6 +8,8 @@
   const HAND_SIZE = 8;
   const MAX_PLAY = 5;
   const MAX_JOKERS = 5;
+  // Your line when you win. No filter, just trimmed to one short line.
+  const cleanGloat = (t) => String(t || '').replace(/\s+/g, ' ').trim().slice(0, 60);
   const AVATARS = [
     'helm', 'spartan', 'knight', 'wizard', 'witch', 'skull', 'mushroom', 'cherry', 'banana',
     'melon', 'pineapple', 'strawberry', 'cheese', 'tentacle', 'chest', 'flame', 'bone',
@@ -78,6 +80,7 @@
         if (existing.connected && !sameDevice) return { error: `Someone called "${name}" is already here` };
         existing.connected = true;
         if (opts && AVATARS.includes(opts.avatar) && this.phase === 'lobby') existing.avatar = opts.avatar;
+        if (opts && typeof opts.gloat === 'string') existing.gloat = cleanGloat(opts.gloat);
         return { id: existing.id, rejoined: true };
       }
       if (this.phase !== 'lobby') return { error: 'Game already started. Rejoin with the same name you used.' };
@@ -88,6 +91,7 @@
         hand: [], deck: [], handsLeft: 0, discardsLeft: 0, handScore: 0, roundScore: 0, coins: 0, plays: [],
         ready: false, offers: null, picked: false,
         avatar: this.freeAvatar(opts && opts.avatar),
+        gloat: cleanGloat(opts && opts.gloat),
       };
       this.players.push(p);
       if (!this.hostId) this.hostId = p.id;
@@ -123,6 +127,9 @@
             const v = Number(msg.settings && msg.settings[k]);
             if (Number.isInteger(v) && v >= 1 && v <= (k === 'hands' ? 5 : 20)) this.settings[k] = v;
           }
+          return null;
+        case 'gloat':
+          p.gloat = cleanGloat(msg.text);
           return null;
         case 'avatar':
           if (!AVATARS.includes(msg.id)) return 'Unknown avatar';
@@ -446,6 +453,14 @@
       this.maybeAdvance();
     }
 
+    // True while the game can't move on until this player acts.
+    waitingOn(p) {
+      if (this.phase === 'play') return !p.out && p.handsLeft > 0;
+      if (this.phase === 'reveal') return !p.ready;
+      if (this.phase === 'draft') return !p.picked;
+      return false;
+    }
+
     status(p) {
       if (!p.connected) return 'offline';
       if (this.phase === 'play') {
@@ -469,7 +484,7 @@
         you: id,
         hostId: this.hostId,
         players: this.players.map((p) => ({
-          id: p.id, name: p.name, avatar: p.avatar || AVATARS[0], connected: p.connected, points: p.points, out: !!p.out,
+          id: p.id, name: p.name, avatar: p.avatar || AVATARS[0], gloat: p.gloat || '', waitingOn: this.waitingOn(p), connected: p.connected, points: p.points, out: !!p.out,
           // Others' totals stay hidden until the hand is revealed.
           roundScore: this.phase === 'play' && p.id !== id ? null : p.roundScore || 0,
           jokers: p.jokers, status: this.status(p), coins: p.coins || 0,

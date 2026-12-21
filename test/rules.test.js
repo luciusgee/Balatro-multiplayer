@@ -15,16 +15,16 @@ assert.equal(ev([c(2,'H'),c(5,'H'),c(9,'H'),c(11,'H')]), 'high');
 assert.equal(ev([c(5,'S'),c(5,'H'),c(9,'D'),c(9,'C')]), 'two_pair');
 assert.equal(ev([c(5,'S'),c(5,'H')]), 'pair');
 
-// scoring: pair of kings + junk = (10 + 10 + 10) x 2 = 60
+// scoring: pair of kings + junk = (25 + 10 + 10) x 4 = 180
 let s = R.scoreHand([c(13,'S'),c(13,'H'),c(4,'D'),c(7,'C'),c(2,'S')]);
-assert.equal(s.total, 60); assert.equal(s.scoringIds.length, 2);
-// high card ace: (5+11) x 1
-assert.equal(R.scoreHand([c(14,'S'),c(4,'D')]).total, 16);
-// jokers: pair of aces, Tip Jar (+4) and Pocket Rockets (x2): (10+22) x (2+4)*2 = 384
+assert.equal(s.total, 180); assert.equal(s.scoringIds.length, 2);
+// high card ace: (20+11) x 3
+assert.equal(R.scoreHand([c(14,'S'),c(4,'D')]).total, 93);
+// jokers: pair of aces, Gold Coin (+4) and Fireworks (x1.5): (25+22) x (4+4)*1.5 = 564
 s = R.scoreHand([c(14,'S'),c(14,'H')], { jokers: ['tip_jar','fireworks'] });
-assert.equal(s.total, 384);
-// level 2 pair = 25 x 3
-assert.deepEqual(R.handValues('pair', 2), { chips: 25, mult: 3 });
+assert.equal(s.total, 564);
+// level 2 pair = 40 x 5
+assert.deepEqual(R.handValues('pair', 2), { chips: 40, mult: 5 });
 
 // full game simulation with 3 players
 let seed = 1; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
