@@ -38,7 +38,7 @@ const cases = {
   fireworks: () => { assert.equal(delta(pairK(), 'fireworks').x, 2); assert.equal(delta(twoPair(), 'fireworks').x, 1); },
   wildfire: () => { assert.equal(delta(flush(), 'wildfire').x, 2); assert.equal(delta(straight(), 'wildfire').x, 1); },
   patience: () => { assert.equal(delta(high(), 'patience', { discardsLeft: 3 }).mult, 12); assert.equal(delta(high(), 'patience').mult, 0); },
-  glass_cannon: () => { assert.equal(delta([c(9, 'S'), c(9, 'H'), c(9, 'D'), c(4, 'C'), c(4, 'S')], 'glass_cannon').x, 3); assert.equal(delta(trips(), 'glass_cannon').x, 1); },
+  glass_cannon: () => { assert.equal(delta([c(9, 'S'), c(9, 'H'), c(9, 'D'), c(4, 'C'), c(4, 'S')], 'glass_cannon').x, 2); assert.equal(delta(trips(), 'glass_cannon').x, 1); },
 };
 for (const j of R.JOKERS) {
   assert.ok(cases[j.id], 'no test for joker ' + j.id);

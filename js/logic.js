@@ -154,8 +154,8 @@
       hand: (x) => x.contains.has('flush') && { xmult: 2 } },
     { id: 'patience', name: 'Pocket Watch', rarity: 2, text: '+4 Mult per discard left',
       hand: (x) => x.discardsLeft > 0 && { mult: 4 * x.discardsLeft } },
-    { id: 'glass_cannon', name: 'Glass Cannon', rarity: 3, text: 'x3 Mult if hand contains a Full House',
-      hand: (x) => x.contains.has('full_house') && { xmult: 3 } },
+    { id: 'glass_cannon', name: 'Glass Cannon', rarity: 3, text: 'x2 Mult if hand contains a Full House',
+      hand: (x) => x.contains.has('full_house') && { xmult: 2 } },
   ];
   const JOKER_BY_ID = Object.fromEntries(JOKERS.map((j) => [j.id, j]));
 
