@@ -1060,7 +1060,8 @@
   const TIPS = [
     'Discards last the whole round.',
     'Cards you don\'t play stay in your hand for the next hand.',
-    'You can reroll your 3 choices once a round.',
+    'You can reroll your 3 free rewards once a round, at no cost.',
+    'You can reroll the shop as often as you like, but it costs coins.',
     'You can gamble one joker once a round.',
     'Coins carry over from round to round.',
     'Tap a joker to see what it does.',
