@@ -143,7 +143,7 @@ label { display: block; color: var(--dim); margin: 8px 0; text-transform: upperc
 .seg button:disabled:not(.on) { opacity: .5; }
 
 /* --------------------------------------------------------- play */
-.stats { display: grid; grid-template-columns: 1.6fr 1fr 1fr 1fr; gap: 6px; }
+.stats { display: grid; grid-template-columns: 1fr 1.6fr 1fr; gap: 6px; }
 .stat { padding: 4px 6px; text-align: center; display: flex; flex-direction: column; }
 .stat span { font-size: 12px; color: var(--dim); text-transform: uppercase; }
 .stat b { font-size: 24px; }
@@ -326,3 +326,12 @@ label { display: block; color: var(--dim); margin: 8px 0; text-transform: upperc
 #cover .fxhand { font-size: 40px; color: var(--gold); text-shadow: 0 4px 0 var(--ink); }
 .spin-slow { width: 84px; display: block; margin: 0 auto 12px; animation: flip 2.4s steps(8) infinite; }
 .pname { margin: 4px 0; }
+
+/* hand wins this round, under the round points */
+.hwt { font-size: 12px; color: var(--blue); white-space: nowrap; }
+.rw { color: var(--blue); font-size: 14px; margin-left: auto; }
+.rw + .rs { margin-left: 8px; }
+
+/* discards left, shown on the button */
+.btn.disc { display: flex; flex-direction: column; align-items: center; line-height: 1; padding-top: 8px; padding-bottom: 6px; }
+.btn.disc small { font-size: 14px; margin-top: 4px; color: #fff; }

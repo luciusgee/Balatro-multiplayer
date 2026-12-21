@@ -32,16 +32,16 @@ const g = new Game({ rnd });
 const a = g.join('Ann').id, b = g.join('Bob').id, d = g.join('Cat').id;
 assert.ok(g.join('ann').error);
 assert.equal(g.act(b, { t: 'start' }), 'Only the host can start');
-g.act(a, { t: 'settings', settings: { target: 3, hands: 2, discards: 2 } });
+g.act(a, { t: 'settings', settings: { target: 3, wins: 2, discards: 2 } });
 g.act(a, { t: 'start' });
 let rounds = 0;
-while (g.phase !== 'over' && rounds < 50) {
+while (g.phase !== 'over' && rounds < 200) {
   assert.equal(g.phase, 'play');
   [a, b, d].forEach((id, k) => {
     const p = g.player(id);
     if (p.out) { assert.equal(p.handsLeft, 0); return; } // watching sudden death
     assert.equal(p.hand.length, 8);
-    assert.equal(g.act(id, { t: 'discard', ids: p.hand.slice(0, 3).map((x) => x.id) }), null);
+    if (p.discardsLeft > 0) assert.equal(g.act(id, { t: 'discard', ids: p.hand.slice(0, 3).map((x) => x.id) }), null);
     // each test player plays differently, like real people
     while (p.handsLeft > 0) assert.equal(g.act(id, { t: 'play', ids: p.hand.slice(k, k + 3 + k).map((x) => x.id) }), null);
   });

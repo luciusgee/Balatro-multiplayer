@@ -34,7 +34,7 @@
     conn: null, fatal: false,
     // local UI state
     selected: [], sort: localStorage.getItem('jr-sort') || 'rank',
-    seenPlays: 0, seenRound: 0, shownReveal: 0, pick: null,
+    seenPlays: 0, seenHand: 0, shownReveal: 0, pick: null,
   };
 
   if (Net.isLocal) { window.__S = S; window.__act = (pid, msg) => hostHandle(pid, msg); } // test hook, local test mode only
@@ -193,12 +193,12 @@
     const prev = S.view;
     S.view = v;
     S.myId = v.you;
-    if (v.phase === 'lobby') { S.shownReveal = 0; S.seenRound = 0; S.seenPlays = 0; }
-    if (v.round !== S.seenRound) { S.seenRound = v.round; S.seenPlays = 0; S.selected = []; S.pick = null; }
+    if (v.phase === 'lobby') { S.seenPlays = 0; }
+    if (v.handSeq !== S.seenHand) { S.seenHand = v.handSeq; S.seenPlays = 0; S.selected = []; }
     if (S.fresh) {
       S.fresh = false;
       S.seenPlays = v.me ? v.me.plays.length : 0;
-      if (v.reveal) S.shownReveal = v.reveal.round;
+      if (v.reveal) S.shownReveal = v.reveal.seq;
     }
     if (v.phase !== 'draft') S.pick = null;
     if (v.me) {
@@ -211,8 +211,8 @@
       S.seenPlays = v.me.plays.length;
       for (const play of fresh) queueFx(() => animatePlay(play, v.me.jokers, 'You', 1));
     }
-    if (v.reveal && v.reveal.round > S.shownReveal) {
-      S.shownReveal = v.reveal.round;
+    if (v.reveal && v.reveal.seq > S.shownReveal) {
+      S.shownReveal = v.reveal.seq;
       const reveal = v.reveal;
       queueFx(() => animateReveal(reveal, v));
     }
@@ -257,6 +257,7 @@
       <div class="pl ${p.id === v.you ? 'me' : ''} ${p.connected ? '' : 'off'}">
         <div class="pn">${esc(p.name)}</div>
         <div class="pips">${Array.from({ length: t }, (_, i) => `<i class="${i < p.points ? 'on' : ''}"></i>`).join('')}</div>
+        ${v.phase === 'lobby' || v.phase === 'over' || p.out || v.sudden ? '' : `<div class="hwt">Hands ${p.handWins}/${v.need}</div>`}
         <div class="ps">${esc(p.status)}</div>
       </div>`).join('')}</div>`;
   }
@@ -269,17 +270,64 @@
     </header>`;
   }
 
-  function bind(map) {
-    app.querySelectorAll('[data-act]').forEach((el) => {
-      const fn = map[el.dataset.act] || common[el.dataset.act];
-      if (fn) el.addEventListener('click', (e) => fn(el, e));
-    });
-    app.querySelectorAll('[data-joker]').forEach((el) => {
-      if (!el.closest('.offer')) el.addEventListener('click', () => {
-        const j = R.JOKER_BY_ID[el.dataset.joker];
-        toast(`<b>${esc(j.name)}</b><br>${esc(j.text)}`);
-      });
-    });
+  // One click listener for the whole screen. Each render sets the handlers,
+  // so screens can be updated in place without piling up listeners.
+  let handlers = {};
+  function bind(map) { handlers = map || {}; }
+  app.addEventListener('click', (e) => {
+    const t = e.target;
+    const swap = handlers.replaceJoker && t.closest('.jokers.replace [data-joker]');
+    if (swap) { handlers.replaceJoker(swap, e); return; }
+    const a = t.closest('[data-act]');
+    if (a) {
+      if (a.disabled) return;
+      const fn = handlers[a.dataset.act] || common[a.dataset.act];
+      if (fn) fn(a, e);
+      return;
+    }
+    const card = t.closest('.hand .card');
+    if (card) { if (handlers.card) handlers.card(card, e); return; }
+    const offer = t.closest('.offer:not(.owned)');
+    if (offer) { if (handlers.offer) handlers.offer(offer, e); return; }
+    const jk = t.closest('[data-joker]');
+    if (jk) {
+      const j = R.JOKER_BY_ID[jk.dataset.joker];
+      if (j) toast(`<b>${esc(j.name)}</b><br>${esc(j.text)}`);
+    }
+  });
+
+  // Updates the screen to match new HTML, touching only what changed. Card
+  // images that are already showing stay put, so nothing blinks when someone
+  // else plays.
+  function patch(html) {
+    const tpl = document.createElement('template');
+    tpl.innerHTML = html;
+    morphChildren(app, tpl.content);
+  }
+  const keyOf = (n) => (n.nodeType === 1 && n.dataset.id != null ? n.nodeName + n.dataset.id : null);
+  function morphChildren(oldP, newP) {
+    const olds = [...oldP.childNodes];
+    const byKey = new Map();
+    for (const n of olds) { const k = keyOf(n); if (k) byKey.set(k, n); }
+    const used = new Set();
+    const result = [];
+    for (const nn of [...newP.childNodes]) {
+      const k = keyOf(nn);
+      let m = null;
+      if (k) m = byKey.get(k) || null;
+      else m = olds.find((o) => !used.has(o) && !keyOf(o) && o.nodeName === nn.nodeName && (o.nodeType !== 1 || o.className === nn.className)) || null;
+      if (m && used.has(m)) m = null;
+      if (m) { used.add(m); morphNode(m, nn); result.push(m); } else result.push(nn);
+    }
+    result.forEach((n, i) => { if (oldP.childNodes[i] !== n) oldP.insertBefore(n, oldP.childNodes[i] || null); });
+    while (oldP.childNodes.length > result.length) oldP.removeChild(oldP.lastChild);
+  }
+  function morphNode(o, n) {
+    if (o.nodeType !== 1) { if (o.nodeValue !== n.nodeValue) o.nodeValue = n.nodeValue; return; }
+    for (const a of [...o.attributes]) if (!n.hasAttribute(a.name)) o.removeAttribute(a.name);
+    for (const a of [...n.attributes]) if (o.getAttribute(a.name) !== a.value) o.setAttribute(a.name, a.value);
+    if ('disabled' in o) o.disabled = n.hasAttribute('disabled');
+    morphChildren(o, n);
   }
 
   const common = {
@@ -296,7 +344,7 @@
     app.innerHTML = `
       <div class="home">
         <div class="logo"><div class="fan"><img src="assets/cards/card_spades_A.png" alt=""><img src="assets/cards/card_joker_red.png" alt=""><img src="assets/cards/card_hearts_K.png" alt=""></div><h1>Joker Royale</h1></div>
-        <p class="tag">2 to 4 players. Best score each round takes a point.</p>
+        <p class="tag">2 to 4 players. Best hand wins. Win hands to take rounds.</p>
         ${error ? `<div class="err">${esc(error)}</div>` : ''}
         <label>Your name<input id="name" maxlength="14" value="${esc(store.name)}" placeholder="Name" autocomplete="nickname"></label>
         <div class="box">
@@ -347,7 +395,7 @@
     const opt = (key, values, label) => `
       <div class="opt"><span>${label}</span><div class="seg">${values.map((x) =>
         `<button class="${v.settings[key] === x ? 'on' : ''}" data-act="set" data-k="${key}" data-v="${x}" ${isHost ? '' : 'disabled'}>${x}</button>`).join('')}</div></div>`;
-    app.innerHTML = `
+    patch(`
       ${header(v, 'Lobby')}
       <div class="lobby">
         <div class="code-card">
@@ -359,14 +407,14 @@
         <ul class="plist">${v.players.map((p) => `<li>${esc(p.name)}${p.id === v.you ? ' <em>you</em>' : ''}${p.id === v.hostId ? ' <em>host</em>' : ''}</li>`).join('')}
           ${Array.from({ length: 4 - v.players.length }, () => '<li class="empty">waiting...</li>').join('')}</ul>
         <h3>Rules ${isHost ? '' : '<small>(host picks)</small>'}</h3>
-        ${opt('target', [3, 5, 7, 10], 'First to')}
-        ${opt('hands', [1, 2, 3], 'Hands per round')}
+        ${opt('target', [3, 5, 7, 10], 'Rounds to win')}
+        ${opt('wins', [1, 2, 3], 'Hands to win a round')}
         ${opt('discards', [1, 2, 3, 4], 'Discards per round')}
         <button class="btn howto" data-act="rules">How to play</button>
         ${isHost
           ? `<button class="btn orange" data-act="start">${v.players.length < 2 ? 'Start solo practice' : 'Start game'}</button>`
           : '<p class="tag">Waiting for the host to start</p>'}
-      </div>`;
+      </div>`);
     bind({
       set(el) { act({ t: 'settings', settings: { ...v.settings, [el.dataset.k]: Number(el.dataset.v) } }); },
       start() { act({ t: 'start' }); },
@@ -399,47 +447,50 @@
         <div class="cm"><span class="chips">${hv.chips}</span><b>×</b><span class="mult">${hv.mult}</span></div>`;
     }
     const done = me.handsLeft <= 0;
+    const last = me.plays[me.plays.length - 1];
     const names = (ids) => ids.map((id) => esc((v.players.find((p) => p.id === id) || {}).name || '')).join(' vs ');
-    app.innerHTML = `
-      ${header(v, v.sudden ? 'Sudden death' : `Round ${v.round}`)}
+    const title = v.sudden ? 'Sudden death' : `Round ${v.round}`;
+    patch(`
+      ${header(v, title)}
       ${scoreboardHTML(v)}
-      ${v.sudden ? `<div class="sudden">${me.out ? `${names(v.sudden).replace(/ vs /g, ' and ')} are tied. You're watching this round.` : 'Tied on points. Win this round to win the game.'}</div>`: ''}
+      ${v.sudden ? `<div class="sudden">${me.out ? `${names(v.sudden).replace(/ vs /g, ' and ')} are tied. You're watching this round.` : 'Tied on points. Best hand wins the game.'}</div>` : ''}
       <div class="stats">
-        <div class="stat"><span>Round score</span><b>${fmt(me.roundScore)}</b></div>
-        <div class="stat"><span>Hands</span><b class="blue-t">${me.handsLeft}</b></div>
-        <div class="stat"><span>Discards</span><b class="red-t">${me.discardsLeft}</b></div>
+        <div class="stat"><span>Hand</span><b>${v.handNo}</b></div>
+        <div class="stat"><span>Hand wins</span><b class="blue-t">${me.handWins}/${v.need}</b></div>
         <button class="stat btnlike" data-act="hands"><span>Info</span><b>?</b></button>
       </div>
       <div class="jokers">${me.jokers.length ? me.jokers.map((j, i) => jokerHTML(j, '', i)).join('') : '<div class="nojk">No jokers</div>'}
         <div class="jcount">${me.jokers.length}/${Game.MAX_JOKERS}</div></div>
-      <div class="playedrow">${me.plays.map((p, i) => `<div class="mini">Hand ${i + 1}: <b>${R.HAND_BY_ID[p.result.hand].name}</b> ${fmt(p.result.total)}</div>`).join('')}</div>
       <div class="preview">${me.out ? '<div class="pv-name">Watching</div><div class="dim">Results show when they finish</div>'
-        : done ? `<div class="pv-name">Round total ${fmt(me.roundScore)}</div><div class="dim">Waiting for other players</div>` : preview}</div>
+        : done ? `<div class="pv-name">${last ? `${R.HAND_BY_ID[last.result.hand].name}: ${fmt(me.handScore)}` : 'Skipped'}</div><div class="dim">Waiting for other players</div>` : preview}</div>
       ${hostDropButton(v)}
       ${done ? '' : `
       <div class="bottom">
       <div class="hand" style="--n:${hand.length}">${hand.map((c) => cardHTML(c, S.selected.includes(c.id) ? 'sel' : '')).join('')}</div>
-      <div class="deckinfo">${me.deckCount}/52 in deck</div>
+      <div class="deckinfo">${me.deckCount} cards left in deck</div>
       <div class="actions">
         <button class="btn blue" data-act="play" ${sel.length ? '' : 'disabled'}>Play</button>
         <div class="sortbox"><span>Sort</span>
           <button class="${S.sort === 'rank' ? 'on' : ''}" data-act="sort" data-s="rank">Rank</button>
           <button class="${S.sort === 'suit' ? 'on' : ''}" data-act="sort" data-s="suit">Suit</button></div>
-        <button class="btn red" data-act="discard" ${sel.length && me.discardsLeft > 0 ? '' : 'disabled'}>Discard</button>
-      </div></div>`}`;
-    app.querySelectorAll('.hand .card').forEach((el) => el.addEventListener('click', () => {
-      const id = Number(el.dataset.id);
-      if (S.selected.includes(id)) S.selected = S.selected.filter((x) => x !== id);
-      else if (S.selected.length < 5) S.selected.push(id);
-      else { toast('You can play up to 5 cards'); return; }
-      render();
-    }));
+        <button class="btn red disc" data-act="discard" ${sel.length && me.discardsLeft > 0 ? '' : 'disabled'}>Discard<small>${me.discardsLeft} left</small></button>
+      </div></div>`}`);
     const selIds = () => hand.filter((c) => S.selected.includes(c.id)).map((c) => c.id);
     bind({
       skipoff: skipOffline,
       drop: dropOffline,
+      card(el) {
+        const id = Number(el.dataset.id);
+        if (S.selected.includes(id)) S.selected = S.selected.filter((x) => x !== id);
+        else if (S.selected.length < 5) S.selected.push(id);
+        else { toast('You can play up to 5 cards'); return; }
+        render();
+      },
       play() { const ids = selIds(); S.selected = []; act({ t: 'play', ids }); },
-      discard() { const ids = selIds(); S.selected = []; act({ t: 'discard', ids }); },
+      discard() {
+        if (me.discardsLeft <= 0) { toast('No discards left this round'); return; }
+        const ids = selIds(); S.selected = []; act({ t: 'discard', ids });
+      },
       sort(el) { S.sort = el.dataset.s; localStorage.setItem('jr-sort', S.sort); render(); },
     });
   }
@@ -448,18 +499,27 @@
   function renderReveal(v) {
     const rv = v.reveal;
     const winners = new Set(rv.winners);
-    const names = rv.winners.map((id) => (v.players.find((p) => p.id === id) || {}).name).filter(Boolean);
-    app.innerHTML = `
-      ${header(v, `Round ${rv.round} results`)}
+    const nameOf = (id) => (v.players.find((p) => p.id === id) || {}).name || '';
+    // "You win", "Ana wins", "Ana & Ben win"
+    const who = (ids) => (ids.length === 1 && ids[0] === v.you && S.mode !== 'local' ? 'You win'
+      : `${esc(ids.map(nameOf).join(' & '))} win${ids.length > 1 ? '' : 's'}`);
+    const handLine = rv.winners.length > 1 ? `${esc(rv.winners.map(nameOf).join(' & '))} tie hand ${rv.hand}` : `${who(rv.winners)} hand ${rv.hand}`;
+    let head, sub = '';
+    if (v.winners.length) { head = `${who(v.winners)} the game`; sub = rv.sudden ? '' : handLine; }
+    else if (rv.suddenNext) {
+      head = rv.sudden ? 'Still tied. Sudden death again' : 'Tied on points. Sudden death';
+      sub = `${rv.suddenNext.map((id) => esc(nameOf(id))).join(' vs ')}. One hand, best score wins the game. Everyone else watches.`;
+    } else if (rv.roundOver) { head = `${who(rv.roundWinners)} round ${rv.round}`; sub = handLine; }
+    else { head = handLine; sub = `First to ${rv.need} hand wins takes the round.`; }
+    patch(`
+      ${header(v, rv.sudden ? 'Sudden death' : `Round ${rv.round}`)}
       ${scoreboardHTML(v)}
-      <div class="winline">${rv.suddenNext
-        ? (rv.sudden ? 'Still tied. Sudden death again' : 'Tied on points. Sudden death')
-        : winners.has(v.you) && S.mode !== 'local' && names.length === 1 ? (v.winners.length ? 'You win the game' : 'You win the round')
-        : `${esc(names.join(' & '))} win${names.length > 1 ? '' : 's'} the ${v.winners.length ? 'game' : 'round'}`}</div>
-      ${rv.suddenNext ? `<p class="tag">${rv.suddenNext.map((id) => esc((v.players.find((p) => p.id === id) || {}).name)).join(' vs ')}. One more round, no rewards. Everyone else watches.</p>` : ''}
+      <div class="winline">${head}</div>
+      ${sub ? `<p class="tag">${sub}</p>` : ''}
       <div class="results">${rv.results.map((r, i) => `
         <div class="res ${winners.has(r.id) ? 'win' : ''}">
-          <div class="rh"><span class="rank">#${i + 1}</span><b>${esc(r.name)}</b><span class="rs">${fmt(r.score)}</span></div>
+          <div class="rh"><span class="rank">#${i + 1}</span><b>${esc(r.name)}</b>${rv.sudden ? '' : `<span class="rw">${r.wins}/${rv.need}</span>`}<span class="rs">${fmt(r.score)}</span></div>
+          ${r.plays.length ? '' : '<div class="dim">Missed this hand</div>'}
           ${r.plays.map((p) => `<div class="rp">
             <div class="rcards">${p.cards.map((c) => cardHTML(c, 'tiny ' + (p.result.scoringIds.includes(c.id) ? '' : 'dim'))).join('')}</div>
             <div class="rinfo">${R.HAND_BY_ID[p.result.hand].name} lvl.${p.result.level}<br>
@@ -467,9 +527,9 @@
           ${r.jokers.length ? `<div class="rj">${jokerIcons(r.jokers)}</div>` : ''}
         </div>`).join('')}</div>
       <div class="actions single">
-        ${v.me.ready ? '<div class="tag">Waiting for other players</div>' : `<button class="btn orange" data-act="cont">${v.winners.length ? 'Continue' : rv.suddenNext ? 'Start sudden death' : 'Next'}</button>`}
+        ${v.me.ready ? '<div class="tag">Waiting for other players</div>' : `<button class="btn orange" data-act="cont">${v.winners.length ? 'Continue' : rv.suddenNext ? 'Start sudden death' : rv.roundOver ? 'Rewards' : 'Next hand'}</button>`}
         ${hostDropButton(v)}
-      </div>`;
+      </div>`);
     bind({
       skipoff: skipOffline,
       cont() {
@@ -484,7 +544,7 @@
     if (S.mode !== 'host' || !v.players.some((p) => !p.connected)) return '';
     const off = v.players.filter((p) => !p.connected).map((p) => esc(p.name)).join(' and ');
     return `<p class="tag">${off} dropped out. Wait for them to come back, or:</p>
-      <button class="btn ghost small" data-act="skipoff">Carry on without them this round</button>
+      <button class="btn ghost small" data-act="skipoff">Carry on without them for now</button>
       <button class="btn ghost small" data-act="drop">Remove them from the game</button>`;
   }
   function skipOffline() {
@@ -514,7 +574,7 @@
     };
     const pickedOffer = S.pick != null && me.offers ? me.offers[S.pick] : null;
     const needReplace = pickedOffer && pickedOffer.kind === 'joker' && full;
-    app.innerHTML = `
+    patch(`
       ${header(v, 'Rewards')}
       ${scoreboardHTML(v)}
       ${me.picked ? `<div class="winline">Waiting for other players</div>
@@ -528,23 +588,15 @@
         <button class="btn ghost" data-act="skip">Skip</button>
         <button class="btn orange" data-act="take" ${pickedOffer && !needReplace ? '' : 'disabled'}>Take it</button>
       </div>`}
-      <div class="actions single">${hostDropButton(v)}</div>`;
-    app.querySelectorAll('.offer:not(.owned)').forEach((el) => el.addEventListener('click', () => {
-      S.pick = Number(el.dataset.i);
-      render();
-    }));
-    if (needReplace) {
-      app.querySelectorAll('.jokers.replace [data-joker]').forEach((el) => {
-        el.addEventListener('click', (e) => {
-          e.stopImmediatePropagation();
-          const old = R.JOKER_BY_ID[el.dataset.joker];
-          if (confirm(`Swap out ${old.name} for ${R.JOKER_BY_ID[pickedOffer.id].name}?`)) {
-            act({ t: 'pick', index: S.pick, replace: Number(el.dataset.i) });
-          }
-        }, true);
-      });
-    }
+      <div class="actions single">${hostDropButton(v)}</div>`);
     bind({
+      offer(el) { S.pick = Number(el.dataset.i); render(); },
+      replaceJoker: needReplace ? (el) => {
+        const old = R.JOKER_BY_ID[el.dataset.joker];
+        if (confirm(`Swap out ${old.name} for ${R.JOKER_BY_ID[pickedOffer.id].name}?`)) {
+          act({ t: 'pick', index: S.pick, replace: Number(el.dataset.i) });
+        }
+      } : null,
       skipoff: skipOffline,
       skip() { act({ t: 'pick', index: -1 }); },
       take() { act({ t: 'pick', index: S.pick }); },
@@ -564,7 +616,7 @@
 
   function renderLocalSetup() {
     const saved = JSON.parse(localStorage.getItem('jr-local-names') || '[]');
-    const set = Object.assign({ target: 3, hands: 1, discards: 3 }, JSON.parse(localStorage.getItem('jr-local-set') || '{}'));
+    const set = Object.assign({ target: 3, wins: 2, discards: 3 }, JSON.parse(localStorage.getItem('jr-local-set') || '{}'));
     const opt = (key, values, label) => `
       <div class="opt"><span>${label}</span><div class="seg">${values.map((x) =>
         `<button class="${set[key] === x ? 'on' : ''}" data-k="${key}" data-v="${x}">${x}</button>`).join('')}</div></div>`;
@@ -575,8 +627,8 @@
         <h3>Players</h3>
         ${[0, 1, 2, 3].map((i) => `<input class="pname" maxlength="14" placeholder="Player ${i + 1}${i > 1 ? ' (optional)' : ''}" value="${esc(saved[i] || '')}">`).join('')}
         <h3>Rules</h3>
-        ${opt('target', [3, 5, 7, 10], 'First to')}
-        ${opt('hands', [1, 2, 3], 'Hands per round')}
+        ${opt('target', [3, 5, 7, 10], 'Rounds to win')}
+        ${opt('wins', [1, 2, 3], 'Hands to win a round')}
         ${opt('discards', [1, 2, 3, 4], 'Discards per round')}
         <button class="btn howto" data-act="rules">How to play</button>
         <button class="btn orange" data-act="go">Start</button>
@@ -630,8 +682,8 @@
     if (g.phase === 'play') {
       const waiting = g.players.filter((p) => !p.out && p.handsLeft > 0);
       const me = g.player(S.myId);
-      const newRound = g.round !== S.coverRound;
-      if (newRound) { S.coverRound = g.round; next = waiting[0]; }
+      const newHand = g.handSeq !== S.coverRound;
+      if (newHand) { S.coverRound = g.handSeq; next = waiting[0]; }
       else if (!me || me.out || me.handsLeft <= 0) next = waiting[0];
     } else if (g.phase === 'draft') {
       const me = g.player(S.myId);
@@ -646,7 +698,7 @@
 
   function passTo(p) {
     const g = S.game;
-    const what = g.phase === 'draft' ? 'pick a reward' : g.sudden ? 'play sudden death' : 'play your hand';
+    const what = g.phase === 'draft' ? 'pick a reward' : g.sudden ? 'play sudden death' : `play round ${g.round}, hand ${g.handNo}`;
     return new Promise((resolve) => {
       const cover = document.createElement('div');
       cover.id = 'cover';
@@ -673,7 +725,7 @@
   function renderOver(v) {
     const w = v.players.find((p) => p.id === v.winners[0]) || { id: null, name: 'Nobody' };
     const ranked = v.players.slice().sort((a, b) => b.points - a.points);
-    app.innerHTML = `
+    patch(`
       ${header(v, 'Game over')}
       <div class="over">
         <div class="trophy">${icon('champion', 'big')}</div>
@@ -683,7 +735,7 @@
         ${S.mode === 'local' ? '<button class="btn orange" data-act="again">Play again</button><button class="btn ghost" data-act="home">Change players</button>'
           : v.you === v.hostId ? '<button class="btn orange" data-act="again">Back to lobby</button>' : '<p class="tag">Waiting for host</p>'}
         ${S.mode === 'local' ? '' : '<button class="btn ghost small" data-act="hands">Your hand stats</button>'}
-      </div>`;
+      </div>`);
     bind({
       again() {
         if (S.mode === 'local') {
@@ -773,7 +825,7 @@
     const order = rv.results.slice().reverse();
     fxSkip = false;
     fx.hidden = false;
-    fx.innerHTML = `<div class="fxbox"><div class="fxhand">Round ${rv.round}</div><div class="fxhint">tap to skip</div></div>`;
+    fx.innerHTML = `<div class="fxbox"><div class="fxhand">${rv.sudden ? 'Sudden death' : `Round ${rv.round}<br>Hand ${rv.hand}`}</div><div class="fxhint">tap to skip</div></div>`;
     await sleep(1100);
     let skipAll = fxSkip;
     for (const r of order) {
@@ -841,13 +893,13 @@
   // the lobby and close it when they're ready.
   function showRules(start) {
     const cards = (list) => `<div class="tcards">${list.map(([r, su]) => cardHTML({ r, s: su, id: -1 }, 'tiny')).join('')}</div>`;
-    const set = S.view ? S.view.settings : { hands: 2, discards: 3, target: 3 };
+    const set = Object.assign({ target: 3, wins: 2, discards: 3 }, S.view ? S.view.settings : {});
     const pages = [
-      ['Your hand', `<p>Each round you get 8 cards.</p>${cards([[13, 'S'], [13, 'H'], [9, 'D'], [6, 'C'], [2, 'S']])}
+      ['Your hand', `<p>You hold 8 cards.</p>${cards([[13, 'S'], [13, 'H'], [9, 'D'], [6, 'C'], [2, 'S']])}
         <p>Tap a card to select it. Tap it again to deselect. You can pick up to 5.</p>`],
-      ['Play or discard', `<p><b>Play</b> scores the selected cards.</p>
-        <p><b>Discard</b> throws them away and you draw new ones.</p>
-        <p>This game: <b>${set.hands}</b> hand${set.hands > 1 ? 's' : ''} and <b>${set.discards}</b> discard${set.discards > 1 ? 's' : ''} per round.</p>`],
+      ['Play or discard', `<p><b>Play</b> scores the selected cards. You play one hand, then wait for the others.</p>
+        <p><b>Discard</b> throws them away and you draw new ones. The number under the button is how many you have left.</p>
+        <p>You get <b>${set.discards}</b> discard${set.discards > 1 ? 's' : ''} per round. They last the whole round, across every hand, and reset when a new round starts.</p>`],
       ['Scoring', `<p>Your poker hand gives starting <span class="chips sm">Chips</span> and <span class="mult sm">Mult</span>.</p>
         <p>The cards that make the hand add their value to Chips. 2 to 10 = face value, J Q K = 10, A = 11.</p>
         ${cards([[13, 'S'], [13, 'H']])}
@@ -861,11 +913,11 @@
         <p><span class="mult sm">+4 Mult</span> adds to Mult. <span class="mult sm">x2 Mult</span> multiplies it.</p>
         <p>Pair of Kings with Gold Coin: <span class="chips sm">30</span> x <span class="mult sm">2 + 4</span> = <b>180</b></p>
         <p>x Mult always counts last, so it multiplies everything else.</p>`],
-      ['Winning', `<p>Everyone plays at the same time, each with their own shuffled deck.</p>
-        <p>When all hands are played, scores are revealed. Highest total wins the round and gets a point. A tie gives everyone tied a point.</p>
+      ['Winning', `<p>Everyone plays a hand at the same time, each with their own shuffled deck. Then all the hands are shown. Highest score wins the hand. A tie gives everyone tied the win.</p>
+        <p>First to <b>${set.wins}</b> hand win${set.wins > 1 ? 's' : ''} takes the round. Your cards carry over between hands. A new round gives everyone a fresh deck.</p>
         <p>After each round everyone gets 3 random rewards and picks one: a joker, or a level up that makes a poker hand score more.</p>
-        <p>First to <b>${set.target}</b> point${set.target > 1 ? 's' : ''} wins.</p>
-        <p>If two or more players reach it on the same points, they play sudden death: one more round between just them, repeated until one wins.</p>`],
+        <p>First to <b>${set.target}</b> round${set.target > 1 ? 's' : ''} wins the game.</p>
+        <p>If two or more players get there together, they play sudden death: one hand between just them, repeated until one wins.</p>`],
       ['Staying connected', `<p>The host's phone runs the game. Host: keep the game open and the screen on.</p>
         <p>If your phone drops out, open the game again. It reconnects to your seat on its own. If not, join with the same code and name.</p>`],
     ];

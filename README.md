@@ -1,6 +1,6 @@
 # Joker Royale
 
-Poker-hand scoring game for 2 to 4 phones. Each player plays from their own deck at the same time. Highest round score wins the point. First to the target wins.
+Poker-hand scoring game for 2 to 4 phones. Each player plays from their own deck at the same time. Best hand wins the hand, first to 2 hand wins takes the round, first to the target number of rounds wins the game. Discards last the whole round.
 
 Play: https://luciusgee.github.io/Balatro-multiplayer/
 
