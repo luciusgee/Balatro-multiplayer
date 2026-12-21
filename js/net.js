@@ -13,6 +13,19 @@
   'use strict';
   const PREFIX = 'jokerroyale-v1-';
   const local = new URLSearchParams(location.search).has('local');
+  // Servers that help two phones find a route to each other. STUN covers most
+  // networks; TURN relays the traffic when a network blocks a direct link
+  // (some mobile data and hotel Wi-Fi). Several are listed as back-ups.
+  const PEER_OPTS = {
+    debug: 1,
+    config: {
+      iceServers: [
+        { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] },
+        { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+        { urls: ['turn:openrelay.metered.ca:80', 'turn:openrelay.metered.ca:443', 'turn:openrelay.metered.ca:443?transport=tcp'], username: 'openrelayproject', credential: 'openrelayproject' },
+      ],
+    },
+  };
 
   function wrapPeerConn(dc) {
     const dataFns = [];
@@ -57,7 +70,7 @@
       return new Promise((resolve, reject) => {
         let tries = 0;
         const attempt = () => {
-          const peer = new Peer(PREFIX + code, { debug: 1 });
+          const peer = new Peer(PREFIX + code, PEER_OPTS);
           let opened = false;
           peer.on('open', () => {
             opened = true;
@@ -98,7 +111,7 @@
 
     join(code, onStatus) {
       return new Promise((resolve, reject) => {
-        const peer = new Peer({ debug: 1 });
+        const peer = new Peer(PEER_OPTS);
         let done = false;
         const fail = (msg) => {
           if (done) return;
@@ -106,8 +119,12 @@
           peer.destroy();
           reject(new Error(msg));
         };
-        const timer = setTimeout(() => fail('Could not reach that room. Check the code and that the host has the game open.'), 15000);
+        let reached = false;
+        const timer = setTimeout(() => fail(reached
+          ? "Found the room but couldn't link to the host's phone. This network may block it. Try the same Wi-Fi as the host, or the host's hotspot."
+          : 'Could not reach that room. Check the code and that the host has the game open.'), 20000);
         peer.on('open', () => {
+          reached = true;
           onStatus && onStatus('Connecting');
           const dc = peer.connect(PREFIX + code, { reliable: true });
           dc.on('open', () => {
