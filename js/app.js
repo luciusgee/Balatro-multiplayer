@@ -1058,19 +1058,16 @@
   // Things to read while waiting on other players. Picked by the clock, so
   // every redraw shows the same line and it moves on every few seconds.
   const TIPS = [
-    'Got 4 of one suit? Discard the rest and go for the Flush.',
-    'Discards are for the whole round, not each hand.',
+    'Discards last the whole round.',
     'Cards you don\'t play stay in your hand for the next hand.',
-    'Rubbish jokers? Gamble one on the rewards screen.',
-    'A rare joker in the shop takes a few rounds of saving.',
-    'Pebble only works if you play 3 cards or fewer.',
-    'Cannonball needs all 5 cards played.',
-    'Pocket Watch gives more Mult the fewer discards you use.',
-    'Tap any joker to see what it does.',
-    'Forgot what a Full House is? Info, then tap the hand.',
-    'The round goes to whoever has the most after all the hands.',
-    'Level up the hand you play most.',
-    'x Mult jokers go last, so they hit hardest.',
+    'You can reroll your 3 choices once a round.',
+    'You can gamble one joker once a round.',
+    'Coins carry over from round to round.',
+    'Tap a joker to see what it does.',
+    'Tap a hand in Info to see an example.',
+    'Most points after all the hands wins the round.',
+    'x Mult is added last.',
+    'Max 5 jokers.',
   ];
   function tickerItems(v) {
     const items = TIPS.map((t) => ['Tip', t]);
