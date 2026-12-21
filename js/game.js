@@ -189,7 +189,7 @@
       if (!o) return 'Bad pick';
       if (o.kind === 'joker') {
         if (p.jokers.length >= MAX_JOKERS) {
-          if (!(replace >= 0 && replace < p.jokers.length)) return 'Joker slots full: choose one to replace';
+          if (!(replace >= 0 && replace < p.jokers.length)) return 'Joker slots full. Tap one to replace';
           p.jokers.splice(replace, 1);
         }
         p.jokers.push(o.id);

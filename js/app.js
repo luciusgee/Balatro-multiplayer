@@ -71,7 +71,7 @@
     try {
       S.hostHandle = await Net.host(code, onClientConnection, (st) => {
         if (st === 'online') hideBanner();
-        else showBanner('Room server: ' + st);
+        else showBanner('Reconnecting to server');
       });
     } catch (e) {
       S.mode = null;

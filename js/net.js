@@ -84,7 +84,7 @@
             if (!opened && err.type === 'unavailable-id' && tries++ < 6) {
               // Room id still held from a refresh: wait for the broker to free it.
               peer.destroy();
-              onStatus && onStatus('waiting for room id...');
+              onStatus && onStatus('Reopening room');
               setTimeout(attempt, 3000);
             } else if (!opened) {
               peer.destroy();
@@ -108,7 +108,7 @@
         };
         const timer = setTimeout(() => fail('Could not reach that room. Check the code and that the host has the game open.'), 15000);
         peer.on('open', () => {
-          onStatus && onStatus('connecting to room...');
+          onStatus && onStatus('Connecting');
           const dc = peer.connect(PREFIX + code, { reliable: true });
           dc.on('open', () => {
             if (done) return;
@@ -131,7 +131,7 @@
       case 'network':
       case 'server-error':
       case 'socket-error': return 'Could not reach the connection server. Check your internet connection.';
-      case 'browser-incompatible': return 'This browser does not support WebRTC.';
+      case 'browser-incompatible': return "This browser can't run the game. Try Chrome or Safari.";
       default: return (err && err.message) || 'Connection failed';
     }
   }
