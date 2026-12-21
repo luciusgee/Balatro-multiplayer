@@ -318,3 +318,10 @@ label { display: block; color: var(--dim); margin: 8px 0; text-transform: upperc
 .sudden { background: var(--red); color: #fff; border: var(--px) solid var(--ink); box-shadow: 0 var(--px) 0 var(--ink); text-align: center; padding: 6px; margin-bottom: 6px; font-weight: 700; }
 
 .offer.owned { opacity: .45; cursor: default; }
+
+/* --------------------------------------------------------- pass and play */
+#cover { position: fixed; inset: 0; z-index: 25; background: var(--bg); display: flex; align-items: center; justify-content: center; padding: 16px; }
+#cover .fxbox { text-align: center; }
+#cover .fxhand { font-size: 40px; color: var(--gold); text-shadow: 0 4px 0 var(--ink); }
+.spin-slow { width: 84px; display: block; margin: 0 auto 12px; animation: flip 2.4s steps(8) infinite; }
+.pname { margin: 4px 0; }

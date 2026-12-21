@@ -40,7 +40,7 @@
   if (Net.isLocal) { window.__S = S; window.__act = (pid, msg) => hostHandle(pid, msg); } // test hook, local test mode only
 
   function act(msg) {
-    if (S.mode === 'host') hostHandle(S.myId, msg);
+    if (S.mode === 'host' || S.mode === 'local') hostHandle(S.myId, msg);
     else if (S.conn) S.conn.send({ t: 'act', msg });
   }
 
@@ -126,6 +126,12 @@
 
   function broadcast() {
     const g = S.game;
+    if (S.mode === 'local') {
+      localStorage.setItem('jr-local', JSON.stringify({ game: g.toJSON(), at: Date.now() }));
+      onView(g.viewFor(S.myId));
+      localNext();
+      return;
+    }
     for (const [pid, conn] of S.conns) conn.send({ t: 'view', view: g.viewFor(pid) });
     store.hostSave = { code: S.code, game: g.toJSON(), at: Date.now(), name: (g.player(S.myId) || {}).name };
     onView(g.viewFor(S.myId));
@@ -258,7 +264,7 @@
   function header(v, title) {
     return `<header class="top">
       <div class="title">${title}</div>
-      <div class="room">Room <b>${S.code}</b></div>
+      <div class="room">${S.mode === 'local' ? 'Pass and play' : `Room <b>${S.code}</b>`}</div>
       <button class="icon" data-act="menu" aria-label="Menu">Menu</button>
     </header>`;
   }
@@ -299,6 +305,8 @@
         </div>
         <div class="or">or</div>
         <button class="btn orange" data-act="create">Create a room</button>
+        <button class="btn ghost" data-act="local">Pass and play (one phone)</button>
+        ${localSave() ? `<button class="btn ghost" data-act="localresume">Resume pass and play (round ${localSave().game.round})</button>` : ''}
         ${canResume ? `<button class="btn ghost" data-act="resume">Resume hosting room ${esc(save.code)} (round ${save.game.round})</button>` : ''}
         <button class="btn howto" data-act="rules">How to play</button>
         ${Net.isLocal ? '<p class="tag">Local test mode: rooms work between tabs of this browser.</p>' : ''}
@@ -321,6 +329,8 @@
       },
       resume() { startHosting(store.name, save); },
       rules() { showRules(); },
+      local() { renderLocalSetup(); },
+      localresume() { startLocal(null, localSave().game); },
     });
   }
 
@@ -441,7 +451,7 @@
       ${scoreboardHTML(v)}
       <div class="winline">${rv.suddenNext
         ? (rv.sudden ? 'Still tied. Sudden death again' : 'Tied on points. Sudden death')
-        : winners.has(v.you) ? (v.winners.length ? 'You win the game' : 'You win the round')
+        : winners.has(v.you) && S.mode !== 'local' && names.length === 1 ? (v.winners.length ? 'You win the game' : 'You win the round')
         : `${esc(names.join(' & '))} win${names.length > 1 ? '' : 's'} the ${v.winners.length ? 'game' : 'round'}`}</div>
       ${rv.suddenNext ? `<p class="tag">${rv.suddenNext.map((id) => esc((v.players.find((p) => p.id === id) || {}).name)).join(' vs ')}. One more round, no rewards. Everyone else watches.</p>` : ''}
       <div class="results">${rv.results.map((r, i) => `
@@ -457,7 +467,13 @@
         ${v.me.ready ? '<div class="tag">Waiting for other players</div>' : `<button class="btn orange" data-act="cont">${v.winners.length ? 'Continue' : rv.suddenNext ? 'Start sudden death' : 'Next'}</button>`}
         ${hostDropButton(v)}
       </div>`;
-    bind({ cont() { act({ t: 'continue' }); }, drop: dropOffline });
+    bind({
+      cont() {
+        if (S.mode === 'local') { for (const p of S.game.players) S.game.act(p.id, { t: 'continue' }); broadcast(); }
+        else act({ t: 'continue' });
+      },
+      drop: dropOffline,
+    });
   }
 
   function hostDropButton(v) {
@@ -493,7 +509,7 @@
       ${scoreboardHTML(v)}
       ${me.picked ? `<div class="winline">Waiting for other players</div>
         <div class="jokers">${me.jokers.map((j, i) => jokerHTML(j, '', i)).join('')}</div>` : `
-      <p class="tag">Pick one</p>
+      <p class="tag">${S.mode === 'local' ? esc((v.players.find((p) => p.id === v.you) || {}).name) + ', pick one' : 'Pick one'}</p>
       <div class="offers">${me.offers.map(offerHTML).join('')}</div>
       ${needReplace ? `<p class="tag">Joker slots full. Tap one to replace</p>` : '<h3 class="small-h">Your jokers</h3>'}
       <div class="jokers ${needReplace ? 'replace' : ''}">${me.jokers.length ? me.jokers.map((j, i) => jokerHTML(j, '', i)).join('') : '<div class="nojk">None yet</div>'}
@@ -525,6 +541,123 @@
     });
   }
 
+  // ------------------------------------------------------------ pass and play
+  // One phone, passed round. The game runs here exactly as it does for a
+  // host; a cover screen hides each player's cards until they take the phone.
+  function localSave() {
+    try {
+      const s = JSON.parse(localStorage.getItem('jr-local') || 'null');
+      return s && s.game && s.game.phase !== 'over' && s.game.phase !== 'lobby' && Date.now() - s.at < 3 * 24 * 3600e3 ? s : null;
+    } catch (e) { return null; }
+  }
+
+  function renderLocalSetup() {
+    const saved = JSON.parse(localStorage.getItem('jr-local-names') || '[]');
+    const set = Object.assign({ target: 3, hands: 1, discards: 3 }, JSON.parse(localStorage.getItem('jr-local-set') || '{}'));
+    const opt = (key, values, label) => `
+      <div class="opt"><span>${label}</span><div class="seg">${values.map((x) =>
+        `<button class="${set[key] === x ? 'on' : ''}" data-k="${key}" data-v="${x}">${x}</button>`).join('')}</div></div>`;
+    app.innerHTML = `
+      <header class="top"><div class="title">Pass and play</div><button class="icon" data-act="back">Back</button></header>
+      <div class="lobby">
+        <p class="tag">One phone, passed round. Cards stay hidden until it's your go. Works with no signal.</p>
+        <h3>Players</h3>
+        ${[0, 1, 2, 3].map((i) => `<input class="pname" maxlength="14" placeholder="Player ${i + 1}${i > 1 ? ' (optional)' : ''}" value="${esc(saved[i] || '')}">`).join('')}
+        <h3>Rules</h3>
+        ${opt('target', [3, 5, 7, 10], 'First to')}
+        ${opt('hands', [1, 2, 3], 'Hands per round')}
+        ${opt('discards', [1, 2, 3, 4], 'Discards per round')}
+        <button class="btn howto" data-act="rules">How to play</button>
+        <button class="btn orange" data-act="go">Start</button>
+      </div>`;
+    app.querySelectorAll('.seg button').forEach((el) => el.addEventListener('click', () => {
+      set[el.dataset.k] = Number(el.dataset.v);
+      localStorage.setItem('jr-local-set', JSON.stringify(set));
+      el.parentNode.querySelectorAll('button').forEach((b) => b.classList.toggle('on', b === el));
+    }));
+    bind({
+      back() { renderHome(); },
+      rules() { showRules(); },
+      go() {
+        const names = [...app.querySelectorAll('.pname')].map((el) => el.value.trim()).filter(Boolean);
+        const lower = names.map((n) => n.toLowerCase());
+        if (names.length < 2) { toast('Add at least 2 players'); return; }
+        if (new Set(lower).size !== names.length) { toast('Give everyone a different name'); return; }
+        localStorage.setItem('jr-local-names', JSON.stringify(names));
+        startLocal(names, null, set);
+      },
+    });
+  }
+
+  function startLocal(names, saved, set) {
+    S.mode = 'local';
+    S.code = null;
+    S.coverRound = 0;
+    S.coverDraft = 0;
+    S.passing = false;
+    if (saved) {
+      S.game = Game.restore(saved);
+      S.game.players.forEach((p) => { p.connected = true; });
+      S.fresh = true;
+      if (S.game.phase === 'play') S.coverRound = 0;
+    } else {
+      S.game = new Game();
+      names.forEach((n) => S.game.join(n));
+      S.game.act(S.game.hostId, { t: 'settings', settings: set });
+      S.game.act(S.game.hostId, { t: 'start' });
+    }
+    S.myId = S.game.hostId;
+    requestWakeLock();
+    broadcast();
+  }
+
+  // Who has the phone next, if anyone.
+  function localNext() {
+    const g = S.game;
+    if (S.passing) return;
+    let next = null;
+    if (g.phase === 'play') {
+      const waiting = g.players.filter((p) => !p.out && p.handsLeft > 0);
+      const me = g.player(S.myId);
+      const newRound = g.round !== S.coverRound;
+      if (newRound) { S.coverRound = g.round; next = waiting[0]; }
+      else if (!me || me.out || me.handsLeft <= 0) next = waiting[0];
+    } else if (g.phase === 'draft') {
+      const me = g.player(S.myId);
+      const newDraft = g.round !== S.coverDraft;
+      if (newDraft) { S.coverDraft = g.round; next = g.players.find((p) => !p.picked); }
+      else if (!me || me.picked) next = g.players.find((p) => !p.picked);
+    }
+    if (!next) return;
+    S.passing = true;
+    queueFx(() => passTo(next));
+  }
+
+  function passTo(p) {
+    const g = S.game;
+    const what = g.phase === 'draft' ? 'pick a reward' : g.sudden ? 'play sudden death' : 'play your hand';
+    return new Promise((resolve) => {
+      const cover = document.createElement('div');
+      cover.id = 'cover';
+      cover.innerHTML = `<div class="fxbox">
+        <img class="spin-slow" src="assets/cards/card_back.png" alt="">
+        <div class="fxwho">Pass the phone to</div>
+        <div class="fxhand">${esc(p.name)}</div>
+        <p class="tag">Time to ${what}.</p>
+        <button class="btn orange">I'm ${esc(p.name)}, show my cards</button></div>`;
+      document.body.appendChild(cover);
+      cover.querySelector('button').onclick = () => {
+        cover.remove();
+        S.passing = false;
+        S.myId = p.id;
+        S.fresh = true;
+        S.selected = [];
+        onView(g.viewFor(p.id));
+        resolve();
+      };
+    });
+  }
+
   // ------------------------------------------------------------ game over
   function renderOver(v) {
     const w = v.players.find((p) => p.id === v.winners[0]) || { id: null, name: 'Nobody' };
@@ -533,13 +666,26 @@
       ${header(v, 'Game over')}
       <div class="over">
         <div class="trophy">${icon('champion', 'big')}</div>
-        <h2>${w.id === v.you ? 'You win!' : esc(w.name) + ' wins!'}</h2>
-        <ol class="final">${ranked.map((p) => `<li class="${p.id === w.id ? 'win' : ''}"><b>${esc(p.name)}</b><span>${p.points} pts</span>
+        <h2>${w.id === v.you && S.mode !== 'local' ? 'You win!' : esc(w.name) + ' wins!'}</h2>
+        <ol class="final">${ranked.map((p) => `<li class="${p.id === w.id ? 'win' : ''}"><b>${esc(p.name)}</b><span>${p.points} ${p.points === 1 ? 'pt' : 'pts'}</span>
           <span class="rj">${jokerIcons(p.jokers)}</span></li>`).join('')}</ol>
-        ${v.you === v.hostId ? '<button class="btn orange" data-act="again">Back to lobby</button>' : '<p class="tag">Waiting for host</p>'}
-        <button class="btn ghost small" data-act="hands">Your hand stats</button>
+        ${S.mode === 'local' ? '<button class="btn orange" data-act="again">Play again</button><button class="btn ghost" data-act="home">Change players</button>'
+          : v.you === v.hostId ? '<button class="btn orange" data-act="again">Back to lobby</button>' : '<p class="tag">Waiting for host</p>'}
+        ${S.mode === 'local' ? '' : '<button class="btn ghost small" data-act="hands">Your hand stats</button>'}
       </div>`;
-    bind({ again() { act({ t: 'again' }); } });
+    bind({
+      again() {
+        if (S.mode === 'local') {
+          const host = S.game.hostId;
+          S.game.act(host, { t: 'again' });
+          S.myId = host;
+          S.game.act(host, { t: 'start' });
+          S.coverRound = 0;
+          broadcast();
+        } else act({ t: 'again' });
+      },
+      home() { localStorage.removeItem('jr-local'); location.href = location.pathname + (Net.isLocal ? '?local=1' : ''); },
+    });
     confetti();
   }
 
@@ -622,13 +768,13 @@
     for (const r of order) {
       if (skipAll) break;
       for (let i = 0; i < r.plays.length; i++) {
-        const name = r.id === v.you ? 'You' : r.name;
+        const name = r.id === v.you && S.mode !== 'local' ? 'You' : r.name;
         await animatePlay(r.plays[i], r.jokers, `${name}${r.plays.length > 1 ? ` - hand ${i + 1}` : ''}`, 1.6);
         if (fxSkip) { skipAll = true; break; }
       }
       if (skipAll) break;
       fx.hidden = false;
-      fx.innerHTML = `<div class="fxbox"><div class="fxwho">${esc(r.id === v.you ? 'You' : r.name)}</div><div class="fxtotal bump">${fmt(r.score)}</div></div>`;
+      fx.innerHTML = `<div class="fxbox"><div class="fxwho">${esc(r.id === v.you && S.mode !== 'local' ? 'You' : r.name)}</div><div class="fxtotal bump">${fmt(r.score)}</div></div>`;
       await sleep(900);
       if (fxSkip) break;
     }
@@ -742,15 +888,16 @@
     const btns = [{ label: 'How to play', fn: () => showRules() }, { label: 'Poker hands', fn: showHandsTable }];
     if (v && v.you === v.hostId && v.players.some((p) => !p.connected)) btns.push({ label: 'Remove offline players', fn: dropOffline });
     btns.push({ label: 'Leave game', cls: 'red', fn: () => {
-      if (!confirm(S.mode === 'host' ? 'You are the host. Leaving ends the game for everyone. Leave?' : 'Leave this game?')) return;
+      if (!confirm(S.mode === 'host' ? 'You are the host. Leaving ends the game for everyone. Leave?' : S.mode === 'local' ? 'End this game?' : 'Leave this game?')) return;
       if (S.mode === 'host') store.hostSave = null;
+      if (S.mode === 'local') localStorage.removeItem('jr-local');
       sessionStorage.removeItem('jr-hosting');
       sessionStorage.removeItem('jr-joined');
       location.href = location.pathname + (Net.isLocal ? '?local=1' : '');
     } });
     const others = v ? v.players.filter((p) => p.id !== v.you) : [];
     const jk = others.filter((p) => p.jokers.length).map((p) => `<p><b>${esc(p.name)}</b>: ${p.jokers.map((j) => esc(R.JOKER_BY_ID[j].name)).join(', ')}</p>`).join('');
-    showModal(`<h2>Room ${S.code}</h2>${jk ? '<h3>Other jokers</h3>' + jk : ''}`, btns);
+    showModal(`<h2>${S.mode === 'local' ? 'Pass and play' : 'Room ' + S.code}</h2>${jk ? '<h3>Other jokers</h3>' + jk : ''}`, btns);
   }
 
   let toastTimer;
