@@ -686,7 +686,7 @@
         <div class="jokers">${me.jokers.map((j, i) => jokerHTML(j, '', i)).join('')}</div>` : `
       <p class="tag">${S.mode === 'local' ? esc((v.players.find((p) => p.id === v.you) || {}).name) + ', pick one' : 'Pick one'}${me.lastCoins ? ` <span class="coins">+${me.lastCoins} coins this round</span>` : ''}</p>
       <div class="offers">${me.offers.map(offerHTML).join('')}
-        ${me.shop ? `<div class="offer shop-tile" data-act="shop">${icon('tip_jar', 'oe')}<div class="on">Shop</div>
+        ${me.shop ? `<div class="offer shop-tile ${!me.bought && me.coins >= Math.min(...me.shop.map((it) => it.price)) ? 'afford' : ''}" data-act="shop">${icon('tip_jar', 'oe')}<div class="on">Shop</div>
           <div class="ot">${me.bought ? 'Bought this round' : 'Buy 1 extra joker or level up'}</div><div class="ok coins">${me.coins} coins</div></div>` : ''}</div>
       ${lg ? `<p class="tag gambled">Gambled ${esc(R.JOKER_BY_ID[lg.from].name)}, got <b>${esc(R.JOKER_BY_ID[lg.to].name)}</b></p>` : ''}
       ${hint ? `<p class="tag hint">${hint}</p>` : '<h3 class="small-h">Your jokers</h3>'}
@@ -716,16 +716,10 @@
       shop() { S.shopOpen = true; S.shopPick = null; S.pick = null; S.gambling = false; render(); },
       gamble() { S.gambling = !S.gambling; if (S.gambling) S.pick = null; render(); },
       skipoff: skipOffline,
-      skip() { if (shopNudge()) act({ t: 'pick', index: -1 }); },
-      take() { if (shopNudge()) act({ t: 'pick', index: S.pick }); },
+      skip() { act({ t: 'pick', index: -1 }); },
+      take() { act({ t: 'pick', index: S.pick }); },
       drop: dropOffline,
     });
-    // Picking ends your turn, so check before leaving coins unspent.
-    function shopNudge() {
-      const cheapest = me.shop ? Math.min(...me.shop.map((it) => it.price)) : Infinity;
-      if (me.bought || me.coins < cheapest) return true;
-      return confirm(`You have ${me.coins} coins and haven't used the shop. Finish without buying?`);
-    }
   }
 
   function renderShop(v) {
@@ -1253,13 +1247,20 @@
       ['Winning', `<p>Everyone plays a hand at the same time, each with their own shuffled deck. Then all the hands are shown.</p>
         <p>A round is <b>${set.hands}</b> hand${set.hands > 1 ? 's' : ''}. Your scores add up over the round. Highest total takes the round and gets a point. A tie gives everyone tied a point.</p>
         <p>Your cards carry over between hands. A new round gives everyone a fresh deck and resets the totals.</p>
-        <p>After each round everyone gets 3 random rewards and picks one: a joker, or a level up that makes a poker hand score more.</p>
-        <p>Don't like your jokers? Each round you can swap one for the joker on offer, reroll your 3 choices once for 150 coins, and gamble one joker once to turn it into a random one.</p>
-        <p>You also earn coins every round: 500 for 1st, 450 for 2nd, 400 for 3rd, 350 for 4th. Coins add up over the game. Spend them in the Shop, the 4th tile on the rewards screen, on one extra joker or level up per round.</p>
-        <p>In the lobby, tap your name to pick an avatar, and set a gloat: a line everyone sees when you win a round. Whoever leads the game glows.</p>
-        <p>Shop prices: level up 500, common joker 800, uncommon 1,200, rare 1,800. Rerolling your 3 rewards costs 150, once a round. Rerolling the shop costs 150, then 50 more each time that round.</p>
         <p>First to <b>${set.target}</b> round${set.target > 1 ? 's' : ''} wins the game.</p>
         <p>If two or more players get there together, they play sudden death: one hand between just them, repeated until one wins.</p>`],
+      ['Rewards', `<p>After each round you get 3 rewards and pick one: a joker, or a level up that makes one poker hand score more.</p>
+        <p>You can swap one of your jokers for the joker on offer, even with free slots.</p>
+        <p>Reroll: swap your 3 rewards for 3 new ones. Once a round, 150 coins.</p>
+        <p>Gamble: turn one of your jokers into a random one. Once a round, free.</p>`],
+      ['Coins and shop', `<p>Every round you earn coins: 500 for 1st, 450 for 2nd, 400 for 3rd, 350 for 4th. They add up all game.</p>
+        <p>The Shop is the 4th tile on the rewards screen. Buy one extra joker or level up each round, on top of your free pick.</p>
+        <p>Prices: level up 500, common joker 800, uncommon 1,200, rare 1,800.</p>
+        <p>Rerolling the shop costs 150, then 50 more each time that round.</p>`],
+      ['You', `<p>In the lobby, tap your name to pick an avatar.</p>
+        <p>Set a gloat: a line everyone sees when you win a round or the game.</p>
+        <p>Whoever leads the game has a glowing avatar.</p>
+        <p>Haptics can be turned off in the menu.</p>`],
       ['Staying connected', `<p>The host's phone runs the game. Host: keep the game open and the screen on.</p>
         <p>If your phone drops out, open the game again. It reconnects to your seat on its own. If not, join with the same code and name.</p>`],
     ];
