@@ -1,6 +1,6 @@
-// Network first so updates show up straight away. Everything is also saved
+// Code is network first so updates show up straight away. Everything is also saved
 // on install, so the game opens with no signal.
-const CACHE = 'joker-royale-v24';
+const CACHE = 'joker-royale-v25';
 const FILES = [
   './', 'index.html', 'fonts/silkscreen-latin-400-normal.woff2', 'fonts/silkscreen-latin-700-normal.woff2', 'css/style.css', 'manifest.webmanifest',
   'js/peerjs.min.js', 'js/logic.js', 'js/game.js', 'js/net.js', 'js/app.js',
@@ -174,9 +174,17 @@ const FILES = [
   "assets/avatars/shadow.png",
 
 ];
+const isArt = (path) => /(^|\/)(assets|fonts)\//.test(path);
+// Art is copied from the version already on the phone, so an update only
+// downloads the code. If anything fails, the old version stays in place.
+// (Changed art needs a new file name.)
 self.addEventListener('install', (e) => {
   self.skipWaiting();
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).catch(() => {}));
+  e.waitUntil(caches.open(CACHE).then((c) => Promise.all(FILES.map(async (f) => {
+    const res = (isArt(f) && await caches.match(f)) || await fetch(f, { cache: 'no-cache' });
+    if (!res.ok) throw new Error(f);
+    await c.put(f, res);
+  }))));
 });
 self.addEventListener('activate', (e) => e.waitUntil(
   caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
@@ -184,13 +192,12 @@ self.addEventListener('activate', (e) => e.waitUntil(
 ));
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== location.origin) return;
-  e.respondWith(
-    fetch(e.request)
-      .then((res) => {
-        if (res.ok) { const copy = res.clone(); caches.open(CACHE).then((c) => c.put(e.request, copy)); }
-        return res;
-      })
-      .catch(() => caches.match(e.request, { ignoreSearch: true }))
-  );
+  if (e.request.method !== 'GET' || url.origin !== location.origin || url.searchParams.has('check')) return;
+  const saved = () => caches.match(e.request, { ignoreSearch: true });
+  // no-cache: always ask the site, or a reload can run code up to 10 minutes old.
+  const live = () => fetch(e.request, { cache: 'no-cache' }).then((res) => {
+    if (res.ok) { const copy = res.clone(); e.waitUntil(caches.open(CACHE).then((c) => c.put(e.request, copy))); }
+    return res;
+  });
+  e.respondWith(isArt(url.pathname) ? saved().then((r) => r || live()) : live().catch(saved));
 });

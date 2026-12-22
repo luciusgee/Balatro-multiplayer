@@ -1,6 +1,7 @@
 // Phone UI: home, lobby, play, reveal, draft, game over.
 (function () {
   'use strict';
+  const BUILD = 'joker-royale-v25'; // keep in step with sw.js
   const R = window.Rules;
   const $ = (sel, el) => (el || document).querySelector(sel);
   const app = $('#app');
@@ -580,6 +581,7 @@
         ${localSave() ? `<button class="btn ghost" data-act="localresume">Resume pass and play (round ${localSave().game.round})</button>` : ''}
         ${canResume ? `<button class="btn ghost" data-act="resume">Resume hosting room ${esc(save.code)} (round ${save.game.round})</button>` : ''}
         <button class="btn howto" data-act="rules">How to play</button>
+        <p class="tag">Version ${BUILD.split('-v')[1]}</p>
         ${Net.isLocal ? '<p class="tag">Local test mode: rooms work between tabs of this browser.</p>' : ''}
       </div>`;
     const nameOf = () => {
@@ -1617,9 +1619,8 @@
   })();
 
   // New build check. The cache name in sw.js changes with every release, so
-  // compare it with the one this page loaded with. Checked every minute and
+  // compare it with the one built into this file. Checked every minute and
   // whenever the app comes back to the front.
-  let buildAtLoad = null;
   async function liveBuild() {
     try {
       const r = await fetch('sw.js?check=' + Date.now(), { cache: 'no-store' });
@@ -1630,8 +1631,7 @@
   async function checkBuild() {
     const now = await liveBuild();
     if (!now) return;
-    if (!buildAtLoad) { buildAtLoad = now; return; }
-    if (now !== buildAtLoad && !document.querySelector('#update')) showUpdate();
+    if (now !== BUILD && !document.querySelector('#update')) showUpdate();
   }
   function showUpdate() {
     const bar = document.createElement('div');
