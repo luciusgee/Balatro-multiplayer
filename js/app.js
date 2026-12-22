@@ -315,13 +315,71 @@
   function render() {
     const v = S.view;
     if (!v) return;
-    switch (v.phase) {
-      case 'lobby': return renderLobby(v);
-      case 'play': return renderPlay(v);
-      case 'reveal': return renderReveal(v);
-      case 'draft': return renderDraft(v);
-      case 'over': return renderOver(v);
+    // A new screen slides in; redraws of the same screen don't.
+    const screen = v.phase + (v.phase === 'draft' && S.shopOpen ? '-shop' : '') + (S.mode === 'local' ? '-' + v.you : '');
+    if (screen !== S.screen) {
+      S.screen = screen;
+      app.classList.remove('enter'); void app.offsetWidth; app.classList.add('enter');
+      clearTimeout(S.enterTimer);
+      S.enterTimer = setTimeout(() => app.classList.remove('enter'), 900);
     }
+    switch (v.phase) {
+      case 'lobby': renderLobby(v); break;
+      case 'play': renderPlay(v); break;
+      case 'reveal': renderReveal(v); break;
+      case 'draft': renderDraft(v); break;
+      case 'over': renderOver(v); break;
+    }
+    countUps();
+  }
+
+  // Numbers marked data-count roll up (or down) to their new value.
+  S.counts = {};
+  S.seenPoints = {};
+  S.gainAt = {};
+  // True for a moment after a player's points go up while the scoreboard shows.
+  function gained(p) {
+    const seen = S.seenPoints[p.id];
+    S.seenPoints[p.id] = p.points;
+    if (seen != null && p.points > seen) S.gainAt[p.id] = performance.now();
+    return performance.now() - (S.gainAt[p.id] || -1e9) < 1500;
+  }
+  function countUps() {
+    for (const el of app.querySelectorAll('[data-count]')) {
+      const key = el.dataset.count;
+      const to = Number(el.textContent.replace(/,/g, ''));
+      const from = S.counts[key];
+      S.counts[key] = to;
+      if (from == null || from === to || !Number.isFinite(to)) continue;
+      const t0 = performance.now(), len = 500;
+      el.classList.add('counting');
+      const step = (t) => {
+        const k = Math.min(1, (t - t0) / len);
+        if (!el.isConnected) return;
+        el.textContent = fmt(Math.round(from + (to - from) * (1 - Math.pow(1 - k, 3))));
+        if (k < 1) requestAnimationFrame(step); else el.classList.remove('counting');
+      };
+      requestAnimationFrame(step);
+    }
+  }
+
+  // Played cards shoot up off the table; discards slide off to the side.
+  function flyCards(ids, way) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    ids.forEach((id, k) => {
+      const el = app.querySelector(`.hand .card[data-id="${id}"]`);
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      const ghost = el.cloneNode(true);
+      ghost.classList.add('flying');
+      Object.assign(ghost.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px' });
+      document.body.appendChild(ghost);
+      const end = way === 'up' ? `translate(${(k - ids.length / 2) * 14}px, -${r.top + 140}px) rotate(${(k - 2) * 8}deg)`
+        : `translate(${window.innerWidth - r.left + 60}px, -30px) rotate(40deg)`;
+      ghost.animate([{ transform: 'none', opacity: 1 }, { transform: end, opacity: way === 'up' ? 1 : 0.6 }],
+        { duration: way === 'up' ? 420 : 380, delay: k * 40, easing: 'cubic-bezier(.5,-0.3,.7,.4)', fill: 'forwards' })
+        .finished.then(() => ghost.remove(), () => ghost.remove());
+    });
   }
 
   // ------------------------------------------------------------ pieces
@@ -346,17 +404,18 @@
   function jokerHTML(id, extra, i) {
     const j = R.JOKER_BY_ID[id];
     if (!j) return '';
-    return `<div class="joker r${j.rarity} ${extra || ''}" data-joker="${id}" data-i="${i == null ? '' : i}">
+    return `<div class="joker r${j.rarity} ${extra || ''}" data-id="j-${id}" data-joker="${id}" data-i="${i == null ? '' : i}">
       ${icon(id)}<div class="jn">${esc(j.name)}</div></div>`;
   }
   const jokerIcons = (ids) => ids.map((j) => icon(j, 'ico sm')).join('');
 
   function scoreboardHTML(v) {
     const t = v.settings.target;
+    const gain = Object.fromEntries(v.players.map((p) => [p.id, gained(p)]));
     return `<div class="scoreboard">${v.players.map((p) => `
       <div class="pl ${p.id === v.you ? 'me' : ''} ${p.connected ? '' : 'off'}">
         <div class="pn">${avatar(p.avatar, 'xs' + (p.id === leaderOf(v) ? ' glow' : ''))}${esc(p.name)}</div>
-        <div class="pips">${Array.from({ length: t }, (_, i) => `<i class="${i < p.points ? 'on' : ''}"></i>`).join('')}</div>
+        <div class="pips">${Array.from({ length: t }, (_, i) => `<i class="${i < p.points ? 'on' : ''} ${i === p.points - 1 && gain[p.id] ? 'gain' : ''}"></i>`).join('')}</div>
         ${v.phase === 'lobby' || v.phase === 'over' || p.out || v.sudden ? '' : `<div class="hwt">Total ${p.roundScore == null ? '?' : fmt(p.roundScore)}</div>`}
         <div class="ps">${esc(p.status)}</div>
       </div>`).join('')}</div>`;
@@ -507,7 +566,7 @@
     const canResume = save && save.game && save.game.phase !== 'lobby' && Date.now() - save.at < 6 * 3600e3;
     app.innerHTML = `
       <div class="home">
-        <div class="logo"><div class="fan"><img src="assets/cards/card_spades_A.png" alt=""><img src="assets/cards/card_joker_red.png" alt=""><img src="assets/cards/card_hearts_K.png" alt=""></div><h1>Joker Royale</h1></div>
+        <div class="logo"><div class="fan"><img src="assets/cards/card_spades_A.png" alt=""><img src="assets/cards/card_joker_red.png" alt=""><img src="assets/cards/card_hearts_K.png" alt=""></div><h1>${[...'Joker Royale'].map((ch, i) => (ch === ' ' ? ' ' : `<span style="--i:${i}">${ch}</span>`)).join('')}</h1></div>
         <p class="tag">2 to 4 players</p>
         ${error ? `<div class="err">${esc(error)}</div>` : ''}
         <label>Your name<input id="name" maxlength="14" value="${esc(store.name)}" placeholder="Name" autocomplete="nickname"></label>
@@ -684,7 +743,7 @@
       ${v.sudden ? `<div class="sudden">${me.out ? `${names(v.sudden).replace(/ vs /g, ' and ')} are tied. You're watching this round.` : 'Tied on points. Best hand wins the game.'}</div>` : ''}
       <div class="stats">
         <div class="stat"><span>Hand</span><b>${v.handNo}/${v.need}</b></div>
-        <div class="stat"><span>Round score</span><b class="blue-t">${fmt(me.roundScore)}</b></div>
+        <div class="stat"><span>Round score</span><b class="blue-t" data-count="round">${fmt(me.roundScore)}</b></div>
         <button class="stat btnlike" data-act="hands"><span>Info</span><b>?</b></button>
       </div>
       ${timerHTML()}
@@ -716,10 +775,10 @@
         else { toast('You can play up to 5 cards'); return; }
         render();
       },
-      play() { const ids = selIds(); S.selected = []; act({ t: 'play', ids }); },
+      play() { const ids = selIds(); flyCards(ids, 'up'); S.selected = []; act({ t: 'play', ids }); },
       discard() {
         if (me.discardsLeft <= 0) { toast('No discards left this round'); return; }
-        const ids = selIds(); S.selected = []; act({ t: 'discard', ids });
+        const ids = selIds(); flyCards(ids, 'side'); S.selected = []; act({ t: 'discard', ids });
       },
       sort(el) { S.sort = el.dataset.s; localStorage.setItem('jr-sort', S.sort); render(); },
     });
@@ -755,7 +814,7 @@
     patch(`
       ${header(v, rv.sudden ? 'Sudden death' : `Round ${rv.round}`)}
       ${done ? scoreboardHTML(v) : ''}
-      <div class="winline">${done ? head : rv.roundOver ? `Round ${rv.round} results` : `Hand ${rv.hand} results`}</div>
+      <div class="winline" data-id="wl-${rv.seq}-${done ? 1 : 0}">${done ? head : rv.roundOver ? `Round ${rv.round} results` : `Hand ${rv.hand} results`}</div>
       ${done && sub ? `<p class="tag">${sub}</p>` : ''}
       ${done ? gloatHTML(v, v.winners.length ? v.winners : rv.roundOver && !rv.suddenNext ? rv.roundWinners : []) : ''}
       <div class="results">${rv.results.map((r, i) => `
@@ -822,13 +881,13 @@
     const offerHTML = (o, i) => {
       if (o.kind === 'joker') {
         const j = R.JOKER_BY_ID[o.id];
-        return `<div class="offer joker-offer r${j.rarity} ${S.pick === i ? 'on' : ''} ${owns(o) ? 'owned' : ''}" data-i="${i}">
+        return `<div class="offer joker-offer r${j.rarity} ${S.pick === i ? 'on' : ''} ${owns(o) ? 'owned' : ''}" data-id="o-${o.id}-${i}" data-i="${i}">
           ${icon(o.id, 'oe')}<div class="on">${esc(j.name)}</div>
           <div class="ot">${esc(j.text)}</div><div class="ok">${owns(o) ? 'Already yours' : ['', 'Common', 'Uncommon', 'Rare'][j.rarity] + ' joker'}</div></div>`;
       }
       const lvl = me.levels[o.id] || 1;
       const now = R.handValues(o.id, lvl), next = R.handValues(o.id, lvl + 1);
-      return `<div class="offer level-offer ${S.pick === i ? 'on' : ''}" data-i="${i}">
+      return `<div class="offer level-offer ${S.pick === i ? 'on' : ''}" data-id="o-${o.id}-${i}" data-i="${i}">
         ${icon('level_up', 'oe')}<div class="on">${R.HAND_BY_ID[o.id].name}</div>
         <div class="ot">Level up to lvl.${lvl + 1}<br><span class="chips sm">${now.chips}</span>×<span class="mult sm">${now.mult}</span>
         → <span class="chips sm">${next.chips}</span>×<span class="mult sm">${next.mult}</span></div><div class="ok">Hand upgrade</div></div>`;
@@ -855,7 +914,7 @@
       <p class="tag">${me.took ? 'Reward done. Shop, or carry on.' : (S.mode === 'local' ? esc((v.players.find((p) => p.id === v.you) || {}).name) + ', pick one' : 'Pick one')}${me.lastCoins ? ` <span class="coins">+${me.lastCoins} coins this round</span>` : ''}</p>
       <div class="offers">${me.took ? '' : me.offers.map(offerHTML).join('')}
         ${me.shop ? `<div class="offer shop-tile ${!me.bought && me.coins >= Math.min(...me.shop.map((it) => it.price)) ? 'afford' : ''}" data-act="shop">${icon('tip_jar', 'oe')}<div class="on">Shop</div>
-          <div class="ot">${me.bought ? 'Bought this round' : 'Buy 1 extra joker or level up'}</div><div class="ok coins">${me.coins} coins</div></div>` : ''}</div>
+          <div class="ot">${me.bought ? 'Bought this round' : 'Buy 1 extra joker or level up'}</div><div class="ok coins"><span data-count="coins">${me.coins}</span> coins</div></div>` : ''}</div>
       ${lg ? `<p class="tag gambled">Gambled ${esc(R.JOKER_BY_ID[lg.from].name)}, got <b>${esc(R.JOKER_BY_ID[lg.to].name)}</b></p>` : ''}
       ${hint ? `<p class="tag hint">${hint}</p>` : '<h3 class="small-h">Your jokers</h3>'}
       <div class="jokers ${tapMode ? 'replace' : ''}">${me.jokers.length ? me.jokers.map((j, i) => jokerHTML(j, '', i)).join('') : '<div class="nojk">None yet</div>'}
@@ -902,11 +961,11 @@
       const price = `<div class="ok coins">${it.sold ? 'Bought' : owns(it) ? 'Already yours' : me.coins < it.price ? `${it.price} coins. Need ${it.price - me.coins} more` : it.price + ' coins'}</div>`;
       if (it.kind === 'joker') {
         const j = R.JOKER_BY_ID[it.id];
-        return `<div class="${cls} r${j.rarity}" data-i="${i}">${icon(it.id, 'oe')}<div class="on">${esc(j.name)}</div><div class="ot">${esc(j.text)}</div>${price}</div>`;
+        return `<div class="${cls} r${j.rarity}" data-id="s-${it.id}-${i}" data-i="${i}">${icon(it.id, 'oe')}<div class="on">${esc(j.name)}</div><div class="ot">${esc(j.text)}</div>${price}</div>`;
       }
       const lvl = me.levels[it.id] || 1;
       const now = R.handValues(it.id, lvl), next = R.handValues(it.id, lvl + 1);
-      return `<div class="${cls}" data-i="${i}">${icon('level_up', 'oe')}<div class="on">${R.HAND_BY_ID[it.id].name}</div>
+      return `<div class="${cls}" data-id="s-${it.id}-${i}" data-i="${i}">${icon('level_up', 'oe')}<div class="on">${R.HAND_BY_ID[it.id].name}</div>
         <div class="ot">Level up to lvl.${lvl + 1}<br><span class="chips sm">${now.chips}</span>×<span class="mult sm">${now.mult}</span>
         → <span class="chips sm">${next.chips}</span>×<span class="mult sm">${next.mult}</span></div>${price}</div>`;
     };
@@ -917,8 +976,8 @@
     patch(`
       ${header(v, 'Shop')}
       ${timerHTML()}
-      <div class="winline coins">${me.coins} coins</div>
-      <p class="tag">${me.bought ? 'You have bought your extra item this round.' : 'Buy one extra item this round. You still get your free pick after.'}</p>
+      <div class="winline coins"><span data-count="coins">${me.coins}</span> coins</div>
+      <p class="tag">${me.bought ? 'You have bought your extra item this round.' : 'Buy one extra item this round.'}</p>
       <div class="offers">${me.shop.map(itemHTML).join('')}</div>
       ${hint ? `<p class="tag hint">${hint}</p>` : '<h3 class="small-h">Your jokers</h3>'}
       <div class="jokers ${selJoker && me.jokers.length ? 'replace' : ''}">${me.jokers.length ? me.jokers.map((j, i) => jokerHTML(j, '', i)).join('') : '<div class="nojk">None yet</div>'}
@@ -1538,6 +1597,25 @@
     toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
   }
   $('#toast').addEventListener('click', () => { $('#toast').hidden = true; });
+  // Launch splash: plays once per app open, tap to skip. Skipped after an
+  // update reload and for automated browsers.
+  (() => {
+    const sp = document.getElementById('splash');
+    if (!sp) return;
+    const skip = sessionStorage.getItem('jr-nosplash') || (navigator.webdriver && !/splash=1/.test(location.search));
+    sessionStorage.removeItem('jr-nosplash');
+    if (skip) { sp.remove(); return; }
+    let gone = false;
+    const hide = () => {
+      if (gone) return;
+      gone = true;
+      sp.classList.add('out');
+      setTimeout(() => sp.remove(), 450);
+    };
+    sp.addEventListener('pointerdown', hide);
+    setTimeout(hide, matchMedia('(prefers-reduced-motion: reduce)').matches ? 600 : 2100);
+  })();
+
   // New build check. The cache name in sw.js changes with every release, so
   // compare it with the one this page loaded with. Checked every minute and
   // whenever the app comes back to the front.
@@ -1565,6 +1643,7 @@
         const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
         if (reg) await reg.update();
       } catch (e) { /* reload anyway */ }
+      sessionStorage.setItem('jr-nosplash', '1');
       location.reload();
     };
     bar.querySelector('.icon').onclick = () => bar.remove();

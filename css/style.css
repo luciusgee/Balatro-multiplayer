@@ -440,3 +440,121 @@ label { display: block; color: var(--dim); margin: 8px 0; text-transform: upperc
   display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--panel); border: var(--px) solid var(--gold); box-shadow: 0 var(--px) 0 var(--ink); font-size: 13px; }
 #update span { flex: 1; }
 #update .btn { width: auto; margin: 0; padding: 0 12px; }
+
+/* ================================================================ motion
+   Chunky, stepped movement to match the pixel art. */
+
+/* launch splash */
+#splash { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+  background: radial-gradient(ellipse 120% 80% at 50% 40%, #2c3d3b 0%, #1f2b2a 55%, #151e1d 100%); }
+#splash.out { animation: spOut .4s steps(5) forwards; }
+@keyframes spOut { to { opacity: 0; transform: scale(1.08); } }
+.sp-fan { position: relative; width: 240px; height: 150px; }
+.sp-fan img { position: absolute; left: 50%; top: 10px; width: 96px; margin-left: -48px; filter: drop-shadow(0 5px 0 var(--ink)); opacity: 0; }
+.sp-fan img:nth-child(1) { animation: spCardL .55s steps(7) .1s forwards; }
+.sp-fan img:nth-child(2) { z-index: 1; animation: spCardM .55s steps(7) .25s forwards; }
+.sp-fan img:nth-child(3) { animation: spCardR .55s steps(7) .4s forwards; }
+@keyframes spCardL { from { opacity: 1; transform: translate(-60px, 120vh) rotate(-80deg); } to { opacity: 1; transform: rotate(-16deg) translateX(-62px); } }
+@keyframes spCardM { from { opacity: 1; transform: translate(0, 120vh) rotate(30deg); } 80% { transform: translateY(-18px); } to { opacity: 1; transform: translateY(-8px); } }
+@keyframes spCardR { from { opacity: 1; transform: translate(60px, 120vh) rotate(80deg); } to { opacity: 1; transform: rotate(16deg) translateX(62px); } }
+.sp-title { position: relative; font-size: min(40px, 10vw); line-height: 1; color: var(--gold); white-space: nowrap; margin-top: 12px;
+  text-shadow: 0 4px 0 var(--ink), 3px 0 0 var(--ink), -3px 0 0 var(--ink), 0 -3px 0 var(--ink); }
+.sp-title span { display: inline-block; opacity: 0; animation: spDrop .45s steps(5) calc(.75s + var(--i) * .05s) forwards; }
+@keyframes spDrop { from { opacity: 1; transform: translateY(-120px); } 60% { transform: translateY(10px); } 80% { transform: translateY(-6px); } to { opacity: 1; transform: none; } }
+.sp-title::after { content: ''; position: absolute; top: -6px; bottom: -6px; width: 26px; left: -40px; background: rgba(255, 255, 255, .55); transform: skewX(-20deg);
+  mix-blend-mode: overlay; animation: spShine .5s steps(8) 1.45s forwards; opacity: 0; }
+@keyframes spShine { 0% { opacity: 1; left: -40px; } 100% { opacity: 1; left: 110%; } }
+.sp-sub { font-size: 13px; color: var(--dim); text-transform: uppercase; opacity: 0; animation: fadeIn .3s steps(3) 1.5s forwards; }
+@keyframes fadeIn { to { opacity: 1; } }
+
+
+/* drifting card backs behind everything */
+#bgfx { position: fixed; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+#bgfx i { position: absolute; width: 56px; height: 78px; background: url(../assets/cards/card_back.png) center / contain no-repeat; opacity: .04; image-rendering: pixelated;
+  animation: drift 38s steps(120) infinite; }
+#bgfx i:nth-child(1) { left: 6%; animation-duration: 41s; animation-delay: -5s; }
+#bgfx i:nth-child(2) { left: 24%; animation-duration: 53s; animation-delay: -30s; width: 40px; height: 56px; }
+#bgfx i:nth-child(3) { left: 42%; animation-duration: 47s; animation-delay: -12s; }
+#bgfx i:nth-child(4) { left: 60%; animation-duration: 59s; animation-delay: -44s; width: 44px; height: 62px; }
+#bgfx i:nth-child(5) { left: 78%; animation-duration: 44s; animation-delay: -21s; }
+#bgfx i:nth-child(6) { left: 90%; animation-duration: 62s; animation-delay: -8s; width: 36px; height: 50px; }
+#bgfx i:nth-child(7) { left: 50%; animation-duration: 70s; animation-delay: -55s; width: 64px; height: 90px; }
+@keyframes drift { from { top: 105%; transform: rotate(0deg); } to { top: -15%; transform: rotate(320deg); } }
+
+/* screen enter: parts slide up one after another */
+#app.enter > * { animation: enterUp .32s steps(4) backwards; }
+#app.enter > *:nth-child(2) { animation-delay: .04s; }
+#app.enter > *:nth-child(3) { animation-delay: .08s; }
+#app.enter > *:nth-child(4) { animation-delay: .12s; }
+#app.enter > *:nth-child(5) { animation-delay: .16s; }
+#app.enter > *:nth-child(6) { animation-delay: .2s; }
+#app.enter > *:nth-child(n+7) { animation-delay: .24s; }
+@keyframes enterUp { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+#app.enter > .top { animation-name: fadeIn; }
+
+/* cards deal in from above when they arrive in your hand */
+.hand .card img { animation: deal .36s steps(5) backwards; }
+.hand .card:nth-child(2) img { animation-delay: .04s; }
+.hand .card:nth-child(3) img { animation-delay: .08s; }
+.hand .card:nth-child(4) img { animation-delay: .12s; }
+.hand .card:nth-child(5) img { animation-delay: .16s; }
+.hand .card:nth-child(6) img { animation-delay: .2s; }
+.hand .card:nth-child(7) img { animation-delay: .24s; }
+.hand .card:nth-child(8) img { animation-delay: .28s; }
+@keyframes deal { from { opacity: 0; transform: translate(40px, -160px) rotate(25deg) scale(.7); } 70% { opacity: 1; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.card.flying { position: fixed; z-index: 45; pointer-events: none; margin: 0; }
+.card.flying img { width: calc(100% + 14px); max-width: none; outline: 3px solid var(--gold); outline-offset: -2px; }
+
+/* rewards and shop cards flip in */
+.offers .offer { animation: flipIn .4s steps(5) backwards; transform-origin: 50% 50%; }
+.offers .offer:nth-child(2) { animation-delay: .08s; }
+.offers .offer:nth-child(3) { animation-delay: .16s; }
+.offers .offer:nth-child(4) { animation-delay: .24s; }
+@keyframes flipIn { from { opacity: 0; transform: perspective(500px) rotateY(90deg) scale(.8); } 70% { opacity: 1; transform: perspective(500px) rotateY(-12deg); } to { opacity: 1; transform: none; } }
+.offer:active:not(.owned) { transform: scale(.96); }
+
+/* jokers pop in (new pick, swap, or a gamble result spins) */
+.jokers .joker { animation: popSpin .45s steps(6) backwards; }
+@keyframes popSpin { from { opacity: 0; transform: scale(.2) rotate(-200deg); } 70% { opacity: 1; transform: scale(1.15) rotate(10deg); } to { opacity: 1; transform: none; } }
+.jokers .joker .ji, .jokers .joker img { animation: bob 2.4s steps(4) infinite; }
+.jokers .joker:nth-child(2n) img { animation-delay: -1.2s; }
+@keyframes bob { 50% { transform: translateY(-3px); } }
+
+/* points, numbers, headlines */
+.pips i.gain { animation: pipPop .6s steps(6); }
+@keyframes pipPop { 0% { transform: scale(0); } 50% { transform: scale(2.2); box-shadow: 0 0 10px 4px rgba(255, 200, 60, .9); } 100% { transform: scale(1); } }
+[data-count].counting { display: inline-block; animation: countPulse .5s steps(4); }
+@keyframes countPulse { 50% { transform: scale(1.2); } }
+.winline { animation: popIn .4s steps(5) backwards; }
+@keyframes popIn { from { opacity: 0; transform: scale(.5); } 70% { opacity: 1; transform: scale(1.08); } to { transform: none; } }
+.res:not(.unseen) { animation: slideIn .35s steps(5) backwards; }
+@keyframes slideIn { from { opacity: 0; transform: translateX(-40px); } to { opacity: 1; transform: none; } }
+.plist li { animation: slideIn .3s steps(4) backwards; }
+.final li { animation: enterUp .4s steps(5) backwards; }
+.final li:nth-child(2) { animation-delay: .15s; }
+.final li:nth-child(3) { animation-delay: .3s; }
+.final li:nth-child(4) { animation-delay: .45s; }
+.over .trophy { animation: trophy 1.6s steps(8) infinite; }
+@keyframes trophy { 0%, 100% { transform: translateY(0) rotate(0); } 25% { transform: translateY(-8px) rotate(-6deg); } 75% { transform: translateY(-8px) rotate(6deg); } }
+
+/* home */
+.logo h1 span { display: inline-block; animation: wave 3s steps(6) infinite; animation-delay: calc(var(--i) * .08s); }
+@keyframes wave { 0%, 30%, 100% { transform: none; } 15% { transform: translateY(-6px); } }
+.fan img:nth-child(1) { animation: fanL 4s steps(6) infinite; }
+.fan img:nth-child(2) { animation: fanM 4s steps(6) infinite; }
+.fan img:nth-child(3) { animation: fanR 4s steps(6) infinite; }
+@keyframes fanL { 50% { transform: rotate(-18deg) translateX(-58px) translateY(-4px); } }
+@keyframes fanM { 50% { transform: translateY(-12px); } }
+@keyframes fanR { 50% { transform: rotate(18deg) translateX(58px) translateY(-4px); } }
+
+/* buttons squish */
+.btn { transition: transform .06s steps(2), filter .1s; }
+.btn:active:not(:disabled) { filter: brightness(1.15); }
+.icon:active { transform: translateY(2px); }
+
+@media (prefers-reduced-motion: reduce) {
+  #bgfx, .sp-title::after { display: none; }
+  .sp-fan img, .sp-title span, .sp-sub { animation-duration: .01s !important; animation-delay: 0s !important; }
+  #app.enter > *, .hand .card img, .offers .offer, .jokers .joker, .jokers .joker img, .winline, .res, .plist li, .final li,
+  .logo h1 span, .fan img, .over .trophy, .pips i.gain { animation: none !important; }
+}

@@ -1,6 +1,6 @@
 // Network first so updates show up straight away. Everything is also saved
 // on install, so the game opens with no signal.
-const CACHE = 'joker-royale-v22';
+const CACHE = 'joker-royale-v23';
 const FILES = [
   './', 'index.html', 'fonts/silkscreen-latin-400-normal.woff2', 'fonts/silkscreen-latin-700-normal.woff2', 'css/style.css', 'manifest.webmanifest',
   'js/peerjs.min.js', 'js/logic.js', 'js/game.js', 'js/net.js', 'js/app.js',
