@@ -393,3 +393,9 @@ label { display: block; color: var(--dim); margin: 8px 0; text-transform: upperc
 .pl.off .ps { color: #f58e96; }
 .shop-tile.afford { animation: afford 1.4s steps(4) infinite alternate; }
 @keyframes afford { from { box-shadow: 0 var(--px) 0 var(--ink), 0 0 0 2px var(--gold); } to { box-shadow: 0 var(--px) 0 var(--ink), 0 0 12px 4px rgba(255, 200, 60, .7); } }
+.seat { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.seat .pname { flex: 1; margin: 0; min-width: 0; }
+.seat .avbtn { background: none; border: 0; padding: 0; cursor: pointer; }
+.seat .avbtn .av { margin: 0; width: 44px; height: 44px; }
+.seat .gl { width: auto; margin: 0; padding: 0 10px; }
+.seat .gl.on { color: var(--gold); }

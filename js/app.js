@@ -784,6 +784,17 @@
 
   function renderLocalSetup() {
     const saved = JSON.parse(localStorage.getItem('jr-local-names') || '[]');
+    // Avatar and gloat per seat. Defaults to four different avatars.
+    const avs = JSON.parse(localStorage.getItem('jr-local-avs') || '[]');
+    const gloats = JSON.parse(localStorage.getItem('jr-local-gloats') || '[]');
+    for (let i = 0; i < 4; i++) {
+      if (!Game.AVATARS.includes(avs[i]) || avs.indexOf(avs[i]) !== i) avs[i] = Game.AVATARS.find((a) => !avs.slice(0, i).includes(a));
+      gloats[i] = gloats[i] || '';
+    }
+    const saveSeats = () => {
+      localStorage.setItem('jr-local-avs', JSON.stringify(avs));
+      localStorage.setItem('jr-local-gloats', JSON.stringify(gloats));
+    };
     const set = Object.assign({ target: 3, hands: 3, discards: 3 }, JSON.parse(localStorage.getItem('jr-local-set2') || '{}'));
     const opt = (key, values, label) => `
       <div class="opt"><span>${label}</span><div class="seg">${values.map((x) =>
@@ -793,7 +804,11 @@
       <div class="lobby">
         <p class="tag">One phone, passed round. Cards stay hidden until it's your go. Works with no signal.</p>
         <h3>Players</h3>
-        ${[0, 1, 2, 3].map((i) => `<input class="pname" maxlength="14" placeholder="Player ${i + 1}${i > 1 ? ' (optional)' : ''}" value="${esc(saved[i] || '')}">`).join('')}
+        <p class="tag">2 to 4 players. Tap an avatar to change it.</p>
+        ${[0, 1, 2, 3].map((i) => `<div class="seat">
+          <button class="avbtn" data-seat="${i}">${avatar(avs[i], 'sm')}</button>
+          <input class="pname" maxlength="14" placeholder="Player ${i + 1}" value="${esc(saved[i] || '')}">
+          <button class="btn ghost small gl ${gloats[i] ? 'on' : ''}" data-gl="${i}">Gloat</button></div>`).join('')}
         <h3>Rules</h3>
         ${opt('target', [3, 5, 7, 10], 'Rounds to win')}
         ${opt('hands', [1, 2, 3, 5], 'Hands per round')}
@@ -801,6 +816,21 @@
         <button class="btn howto" data-act="rules">How to play</button>
         <button class="btn orange" data-act="go">Start</button>
       </div>`;
+    app.querySelectorAll('[data-seat]').forEach((el) => el.addEventListener('click', () => {
+      const i = Number(el.dataset.seat);
+      showAvatarPicker(avs.filter((a, k) => k !== i), (id) => {
+        avs[i] = id; saveSeats();
+        el.innerHTML = avatar(id, 'sm');
+      });
+    }));
+    app.querySelectorAll('[data-gl]').forEach((el) => el.addEventListener('click', () => {
+      const i = Number(el.dataset.gl);
+      const who = app.querySelectorAll('.pname')[i].value.trim() || `Player ${i + 1}`;
+      const t = prompt(`${who}'s gloat. Shown when they win a round or the game.`, gloats[i]);
+      if (t === null) return;
+      gloats[i] = t.trim().slice(0, 60); saveSeats();
+      el.classList.toggle('on', !!gloats[i]);
+    }));
     app.querySelectorAll('.seg button').forEach((el) => el.addEventListener('click', () => {
       set[el.dataset.k] = Number(el.dataset.v);
       localStorage.setItem('jr-local-set2', JSON.stringify(set));
@@ -810,12 +840,13 @@
       back() { renderHome(); },
       rules() { showRules(); },
       go() {
-        const names = [...app.querySelectorAll('.pname')].map((el) => el.value.trim()).filter(Boolean);
+        const seats = [...app.querySelectorAll('.pname')].map((el, i) => ({ name: el.value.trim(), avatar: avs[i], gloat: gloats[i] })).filter((x) => x.name);
+        const names = seats.map((x) => x.name);
         const lower = names.map((n) => n.toLowerCase());
         if (names.length < 2) { toast('Add at least 2 players'); return; }
         if (new Set(lower).size !== names.length) { toast('Give everyone a different name'); return; }
         localStorage.setItem('jr-local-names', JSON.stringify(names));
-        startLocal(names, null, set);
+        startLocal(seats, null, set);
       },
     });
   }
@@ -833,7 +864,7 @@
       if (S.game.phase === 'play') S.coverRound = 0;
     } else {
       S.game = new Game();
-      names.forEach((n) => S.game.join(n));
+      names.forEach((n) => (typeof n === 'string' ? S.game.join(n) : S.game.join(n.name, { avatar: n.avatar, gloat: n.gloat })));
       S.game.act(S.game.hostId, { t: 'settings', settings: set });
       S.game.act(S.game.hostId, { t: 'start' });
     }
