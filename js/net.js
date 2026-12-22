@@ -63,7 +63,7 @@
     closeFns.push(() => document.removeEventListener('visibilitychange', onVisible));
     const ping = setInterval(() => {
       if (closed) return clearInterval(ping);
-      if (Date.now() - lastSeen > 15000) { try { dc.close(); } catch (e) {} fireClose(); return; }
+      if (Date.now() - lastSeen > 25000) { try { dc.close(); } catch (e) {} fireClose(); return; }
       try { if (dc.open) dc.send({ t: 'ping' }); } catch (e) {}
     }, 4000);
     return {
@@ -108,6 +108,11 @@
               peer.destroy();
               onStatus && onStatus('Reopening room');
               setTimeout(attempt, 3000);
+            } else if (!opened && ['network', 'socket-error', 'server-error', 'socket-closed'].includes(err.type) && tries++ < 12) {
+              // Slow network: try the broker again.
+              peer.destroy();
+              onStatus && onStatus(`Slow connection, still trying (${tries})`);
+              setTimeout(attempt, Math.min(1000 * tries, 5000));
             } else if (!opened) {
               peer.destroy();
               reject(new Error(errText(err)));
@@ -118,34 +123,55 @@
       });
     },
 
+    // Slow networks (plane and hotel Wi-Fi) often fail the first try at
+    // the broker, so keep retrying for up to a minute before giving up.
     join(code, onStatus) {
       return new Promise((resolve, reject) => {
-        const peer = new Peer(PEER_OPTS);
-        let done = false;
-        const fail = (msg) => {
+        const deadline = Date.now() + 60000;
+        let done = false, reached = false, tries = 0, peer = null, linkTimer = null;
+        const finish = (fn) => { if (done) return; done = true; clearTimeout(linkTimer); fn(); };
+        const fail = (msg) => finish(() => { try { peer && peer.destroy(); } catch (e) {} reject(new Error(msg)); });
+        const again = (msg) => {
+          try { peer && peer.destroy(); } catch (e) {}
           if (done) return;
-          done = true;
-          peer.destroy();
-          reject(new Error(msg));
+          if (Date.now() > deadline) return fail(msg);
+          tries++;
+          onStatus && onStatus(`Slow connection, still trying (${tries})`);
+          setTimeout(attempt, Math.min(1000 * tries, 5000));
         };
-        let reached = false;
-        const timer = setTimeout(() => fail(reached
-          ? "Found the room but couldn't link to the host's phone. This network may block it. Try the same Wi-Fi as the host, or the host's hotspot."
-          : 'Could not reach that room. Check the code and that the host has the game open.'), 20000);
-        peer.on('open', () => {
-          reached = true;
-          onStatus && onStatus('Connecting');
-          const dc = peer.connect(PREFIX + code, { reliable: true });
-          dc.on('open', () => {
-            if (done) return;
-            done = true;
-            clearTimeout(timer);
-            const conn = wrapPeerConn(dc);
-            conn.onClose(() => setTimeout(() => peer.destroy(), 100));
-            resolve(conn);
+        const attempt = () => {
+          if (done) return;
+          const me = peer = new Peer(PEER_OPTS);
+          clearTimeout(linkTimer);
+          // If this try stalls (no broker, or no link to the host yet), start another.
+          linkTimer = setTimeout(() => {
+            if (peer !== me) return;
+            again(reached
+              ? "Found the room but couldn't link to the host's phone. This network may block it. Try the same Wi-Fi as the host, or the host's hotspot."
+              : 'Could not reach the connection server. Check your internet connection.');
+          }, 25000);
+          me.on('open', () => {
+            if (peer !== me) return;
+            reached = true;
+            onStatus && onStatus('Connecting');
+            const dc = me.connect(PREFIX + code, { reliable: true });
+            dc.on('open', () => {
+              if (peer !== me) return;
+              finish(() => {
+                const conn = wrapPeerConn(dc);
+                conn.onClose(() => setTimeout(() => me.destroy(), 100));
+                resolve(conn);
+              });
+            });
           });
-        });
-        peer.on('error', (err) => { clearTimeout(timer); fail(errText(err)); });
+          me.on('error', (err) => {
+            if (peer !== me) return;
+            // A wrong code is a real answer: stop. Anything network-ish: retry.
+            if (err.type === 'peer-unavailable' || err.type === 'browser-incompatible') return fail(errText(err));
+            again(errText(err));
+          });
+        };
+        attempt();
       });
     },
   };
