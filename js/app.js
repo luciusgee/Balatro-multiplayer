@@ -395,7 +395,7 @@
     app.innerHTML = `
       <div class="home">
         <div class="logo"><div class="fan"><img src="assets/cards/card_spades_A.png" alt=""><img src="assets/cards/card_joker_red.png" alt=""><img src="assets/cards/card_hearts_K.png" alt=""></div><h1>Joker Royale</h1></div>
-        <p class="tag">2 to 4 players. Best total over 3 hands takes the round.</p>
+        <p class="tag">2 to 4 players</p>
         ${error ? `<div class="err">${esc(error)}</div>` : ''}
         <label>Your name<input id="name" maxlength="14" value="${esc(store.name)}" placeholder="Name" autocomplete="nickname"></label>
         <div class="box">
