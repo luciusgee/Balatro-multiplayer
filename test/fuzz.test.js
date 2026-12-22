@@ -60,7 +60,10 @@ for (let n = 0; n < 1500; n++) {
       const r2 = rnd(); if (r2 < 0.33) g.act(p.id, { t: 'reroll' }); else if (r2 < 0.66) g.act(p.id, { t: 'gamble', index: Math.floor(rnd() * 5) }); else if (r2 < 0.8) g.act(p.id, { t: 'shopReroll' }); else g.act(p.id, { t: 'buy', index: Math.floor(rnd() * 4), replace: rnd() < 0.5 ? Math.floor(rnd() * 5) : undefined });
     } else if (g.phase === 'draft' && !p.picked) {
       const i = rnd() < 0.2 ? -1 : p.offers.findIndex((o) => o.kind !== 'joker' || !p.jokers.includes(o.id));
-      assert.equal(g.act(p.id, { t: 'pick', index: i, replace: rnd() < 0.5 ? Math.floor(rnd() * 5) : undefined }) === null || p.jokers.length >= 5, true);
+      const stay = rnd() < 0.5;
+      assert.equal(g.act(p.id, { t: 'pick', index: i, stay, replace: rnd() < 0.5 ? Math.floor(rnd() * 5) : undefined }) === null || p.jokers.length >= 5, true);
+      if (stay && rnd() < 0.5) g.act(p.id, { t: 'buy', index: Math.floor(rnd() * 4) });
+      if (stay || rnd() < 0.3) g.act(p.id, { t: 'done' });
     } else {
       // junk actions must be refused without breaking anything
       g.act(p.id, pick([{ t: 'play', ids: [999] }, { t: 'pick', index: 7 }, { t: 'start' }, { t: 'again' }, { t: 'bogus' }, { t: 'discard', ids: [] }]));

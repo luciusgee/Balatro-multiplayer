@@ -271,7 +271,7 @@ console.log('flow: all pass');
 {
   const g = new Game({ rnd });
   const a = g.join('A').id, b = g.join('B').id;
-  assert.deepEqual(g.settings, { target: 3, hands: 3, discards: 3 }, 'defaults');
+  assert.deepEqual(g.settings, { target: 3, hands: 3, discards: 3, timer: 45 }, 'defaults');
   g.act(a, { t: 'start' });
   const A = g.player(a), B = g.player(b);
   assert.equal(g.act(a, { t: 'discard', ids: [A.hand[0].id] }), null);
@@ -379,7 +379,7 @@ console.log('flow: all pass');
   const totals = ids.map((id) => g.player(id).roundScore);
   ids.forEach((id, i) => {
     const place = totals.filter((t) => t > totals[i]).length;
-    assert.equal(coins[i], [500, 450, 400, 350][place], 'coins by place');
+    assert.equal(coins[i], [600, 500, 400, 350][place], 'coins by place');
   });
   ids.forEach((id) => g.act(id, { t: 'continue' }));
   assert.equal(g.phase, 'draft');
@@ -409,3 +409,84 @@ console.log('flow: all pass');
 }
 console.log('reroll/gamble/swap/shop ok');
 console.log('sudden death + rewards + dropouts + 3-hand rounds: all pass');
+
+// --- hand timer: out of time plays nothing and scores 0
+{
+  let now = 1000;
+  const g = new Game({ rnd, clock: () => now });
+  const a = g.join('A').id, b = g.join('B').id;
+  g.act(a, { t: 'settings', settings: { target: 3, hands: 2, discards: 3, timer: 30 } });
+  assert.equal(g.settings.timer, 30);
+  g.act(a, { t: 'start' });
+  const A = g.player(a), B = g.player(b);
+  assert.equal(g.viewFor(a).me.timeLeft, 33000, 'clock plus deal grace');
+  g.act(a, { t: 'play', ids: [A.hand[0].id] });
+  assert.equal(g.tick(), false);
+  now += 32000; assert.equal(g.tick(), false, 'not yet');
+  now += 2000; assert.equal(g.tick(), true);
+  assert.equal(B.handScore, 0); assert.equal(B.timedOut, true);
+  assert.equal(g.phase, 'reveal');
+  assert.ok(A.handScore > 0 && !A.timedOut);
+  g.act(a, { t: 'continue' }); g.act(b, { t: 'continue' });
+  assert.equal(B.timedOut, false, 'reset next hand');
+  // timer off
+  const g2 = new Game({ rnd, clock: () => now });
+  const c = g2.join('C').id; g2.join('D');
+  g2.act(c, { t: 'settings', settings: { target: 3, hands: 1, discards: 3, timer: 0 } });
+  g2.act(c, { t: 'start' }); now += 1e9;
+  assert.equal(g2.tick(), false); assert.equal(g2.viewFor(c).me.timeLeft, null);
+  // pass and play: clock starts on 'turn'
+  const g3 = new Game({ rnd, clock: () => now }); g3.passAndPlay = true;
+  const e = g3.join('E').id, f = g3.join('F').id;
+  g3.act(e, { t: 'start' });
+  assert.equal(g3.player(f).deadline, null);
+  g3.act(f, { t: 'turn' });
+  assert.equal(g3.player(f).deadline, now + 45000);
+  now += 46000; g3.tick();
+  assert.equal(g3.player(f).timedOut, true); assert.equal(g3.player(e).timedOut, false);
+}
+
+// --- take your reward, keep shopping, then continue
+{
+  const g = new Game({ rnd });
+  const a = g.join('A').id, b = g.join('B').id;
+  g.act(a, { t: 'settings', settings: { target: 9, hands: 1, discards: 3, timer: 0 } });
+  g.act(a, { t: 'start' });
+  [a, b].forEach((id) => g.act(id, { t: 'play', ids: [g.player(id).hand[0].id] }));
+  [a, b].forEach((id) => g.act(id, { t: 'continue' }));
+  const A = g.player(a);
+  A.coins = 5000;
+  const lv = A.offers.findIndex((o) => o.kind === 'level');
+  assert.equal(g.act(a, { t: 'pick', index: lv >= 0 ? lv : -1, stay: true }), null);
+  assert.equal(A.picked, false, 'screen stays open');
+  assert.equal(g.act(a, { t: 'pick', index: 0, stay: true }), 'You have already taken your reward');
+  assert.equal(g.act(a, { t: 'reroll' }), 'Nothing to reroll');
+  const sl = A.shop.findIndex((x) => x.kind === 'level');
+  assert.equal(g.act(a, { t: 'buy', index: sl }), null, 'can still shop after picking');
+  assert.equal(g.act(a, { t: 'done' }), null);
+  assert.equal(A.picked, true);
+  assert.equal(g.act(b, { t: 'done' }), null, 'continue without a pick skips it');
+  assert.equal(g.phase, 'play');
+  // rewards timer: out of time keeps what you bought, loses the pick
+  {
+    let now = 0;
+    const g = new Game({ rnd, clock: () => now });
+    const a = g.join('A').id, b = g.join('B').id;
+    g.act(a, { t: 'settings', settings: { target: 9, hands: 1, discards: 3, timer: 45 } });
+    g.act(a, { t: 'start' });
+    [a, b].forEach((id) => g.act(id, { t: 'play', ids: [g.player(id).hand[0].id] }));
+    [a, b].forEach((id) => g.act(id, { t: 'continue' }));
+    assert.equal(g.phase, 'draft');
+    assert.equal(g.viewFor(a).me.timeLeft, 45000);
+    const A = g.player(a); A.coins = 5000;
+    const sl = A.shop.findIndex((x) => x.kind === 'level');
+    g.act(a, { t: 'buy', index: sl });
+    const lv = { ...A.levels };
+    g.act(b, { t: 'done' });
+    now += 46000; assert.equal(g.tick(), true);
+    assert.equal(g.phase, 'play', 'moved on');
+    assert.deepEqual(A.levels, lv, 'kept the shop buy');
+    assert.ok(A.jokers.length === 0, 'free pick lost');
+  }
+  console.log('timer + pick-then-shop ok');
+}
